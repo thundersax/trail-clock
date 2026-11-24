@@ -161,6 +161,111 @@ function parseGpx(text,name){
   return {name:name,pts:pts};
 }
 
+/* ===== อ่าน GPX ไฟล์ใหญ่แบบสตรีม (ไม่ใช้ DOM จึงรับไฟล์หลายสิบ MB ได้) ===== */
+function gpxStream(file,onProg){
+  return new Promise(function(resolve,reject){
+    var dec=new TextDecoder("utf-8"),off=0,CH=4*1048576,buf="",
+        S2={trk:{pts:[],d:0,a:0,last:null,base:null,n:0},rte:{pts:[],d:0,a:0,last:null,base:null,n:0}},
+        re=/<(?:\w+:)?(trkpt|rtept)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?\1>)/g,
+        reLat=/\blat\s*=\s*["']([^"']+)["']/,reLon=/\blon\s*=\s*["']([^"']+)["']/,reEle=/<(?:\w+:)?ele>\s*([^<\s]+)/,reTime=/<(?:\w+:)?time>\s*([^<\s]+)/;
+    function add(kind,attrs,inner){
+      var ml=reLat.exec(attrs),mo=reLon.exec(attrs);if(!ml||!mo)return;var la=parseFloat(ml[1]),lo=parseFloat(mo[1]);if(isNaN(la)||isNaN(lo))return;
+      var e=null,t=null;if(inner){var me=reEle.exec(inner);if(me){var ev=parseFloat(me[1]);if(!isNaN(ev))e=ev}var mt=reTime.exec(inner);if(mt){var tv=Date.parse(mt[1]);if(!isNaN(tv))t=tv}}
+      var s=S2[kind];s.n++;
+      if(s.last){s.d+=hav(s.last.la,s.last.lo,la,lo)}
+      if(e!=null){if(s.base==null)s.base=e;if(e-s.base>=3){s.a+=e-s.base;s.base=e}else if(e<s.base)s.base=e}
+      var L=s.pts[s.pts.length-1];
+      if(!L||hav(L.la,L.lo,la,lo)>=10||(t!=null&&L.t!=null&&t-L.t>=60000)){s.pts.push({la:la,lo:lo,e:e,t:t,d:s.d,a:s.a,tm:t!=null})}
+      s.last={la:la,lo:lo}}
+    function eat(final){
+      re.lastIndex=0;var m,end=0;
+      while((m=re.exec(buf))!==null){add(m[1]==="trkpt"?"trk":"rte",m[2]||"",m[3]);end=re.lastIndex}
+      buf=buf.slice(end);if(buf.length>400000)buf=buf.slice(-4000)}
+    function next(){
+      if(off>=file.size){try{buf+=dec.decode();eat(true)}catch(e){}
+        var s=S2.trk.n>=2?S2.trk:S2.rte;if(s.n<2){reject(new Error("ไม่พบจุดเส้นทางในไฟล์ (trkpt/rtept)"));return}
+        resolve({pts:s.pts,total:s.d,count:s.n});return}
+      var blob=file.slice(off,off+CH);off+=CH;
+      var fr=new FileReader();fr.onload=function(){try{buf+=dec.decode(new Uint8Array(fr.result),{stream:true});eat(false)}catch(e){reject(e);return}
+        if(onProg)onProg(Math.min(1,off/file.size));setTimeout(next,0)};
+      fr.onerror=function(){reject(new Error("อ่านไฟล์ไม่สำเร็จ"))};fr.readAsArrayBuffer(blob)}
+    next()})}
+function gpxStreamRoute(res,name){ // -> {name,pts:[[lat,lon,ele]]} เหมือน parseGpx
+  var p=res.pts,last=0,pts=p.map(function(q){if(q.e!=null)last=q.e;return [q.la,q.lo,q.e!=null?q.e:last]});
+  if(pts.length>6000){var out=[],st=(pts.length-1)/5999;for(var q=0;q<6000;q++)out.push(pts[Math.round(q*st)]);pts=out}
+  pts=pts.map(function(q){return [Math.round(q[0]*1e6)/1e6,Math.round(q[1]*1e6)/1e6,Math.round(q[2]*10)/10]});
+  return {name:name,pts:pts}}
+function gpxStreamTimed(res,synth){ // -> [[t,lat,lon,null]]
+  var p=res.pts,timed=p.filter(function(q){return q.tm}),pts;
+  if(timed.length>=2&&timed.length>=p.length*.5){pts=timed.map(function(q){return [q.t,Math.round(q.la*1e5)/1e5,Math.round(q.lo*1e5)/1e5,null]});pts.sort(function(a,b){return a[0]-b[0]})}
+  else{if(!synth){var er=new Error("NOTIME");er.notime=true;throw er}
+    pts=p.map(function(q){return [synth.start+(q.d/1000*synth.pace*60+q.a*6)*1000,Math.round(q.la*1e5)/1e5,Math.round(q.lo*1e5)/1e5,null]})}
+  var out=[];pts.forEach(function(q){var l=out[out.length-1];if(!l||q[0]-l[0]>=5000)out.push(q)});
+  if(out.length<2)throw new Error("จุดเวลาไม่พอ");
+  if(out.length>4000){var o2=[],st=(out.length-1)/3999;for(var k=0;k<4000;k++)o2.push(out[Math.round(k*st)]);out=o2}
+  return out}
+
+/* ===== ความยากของเส้นทาง ===== */
+var DLEV=[["ง่าย","#3aa655",12],["ปานกลาง","#9ab31f",25],["ยาก","#e6a100",45],["ยากมาก","#e8590c",75],["โหด","#c92a2a",1e9]];
+function dPace(){var v=parseFloat(S.dpace);return isFinite(v)&&v>=2&&v<=30?v:7}
+function dFat(){var v=parseFloat(S.dfat);return isFinite(v)&&v>=0&&v<=3?v:0.5}
+function dFac(g){return g>=0?1+0.09*g:(g>=-15?1+0.02*g:0.7+0.02*(-15-g))}
+function diffCalc(R,pace,fat){
+  var N=R.n,st=R.step,g=R.grade,km=R.total/1000,sh={up10:0,up15:0,up25:0,dn15:0,dn25:0},i;
+  for(i=0;i<=N;i++){var x=g[i];if(x>=10)sh.up10++;if(x>=15)sh.up15++;if(x>=25)sh.up25++;if(x<=-15)sh.dn15++;if(x<=-25)sh.dn25++}
+  Object.keys(sh).forEach(function(k){sh[k]=sh[k]/(N+1)});
+  var w=Math.max(2,Math.round(1000/st)),best=-1e9,bi=0;
+  if(N>w){for(i=0;i+w<=N;i+=2){var gg=(R.se[i+w]-R.se[i])/(w*st)*100;if(gg>best){best=gg;bi=i}}}else{best=(R.se[N]-R.se[0])/(N*st)*100}
+  var keff=km+R.gain/100,idx=keff*(1+sh.up15*1.2+sh.dn15*0.5),lv=DLEV[DLEV.length-1];
+  for(i=0;i<DLEV.length;i++){if(idx<DLEV[i][2]){lv=DLEV[i];break}}
+  var tc=[0],t=0;
+  for(i=1;i<=N;i++){var kmi=(i*st)/1000;t+=(st/1000)*pace*60000*dFac(g[i])*(1+fat/100*kmi/10);tc.push(t)}
+  var ub=[{n:"<10%",d:0,h:0,t:0},{n:"10–15%",d:0,h:0,t:0},{n:"15–25%",d:0,h:0,t:0},{n:">25%",d:0,h:0,t:0}],db={d15:0,d20:0,l15:0,l20:0},ts=0;
+  for(i=1;i<=N;i++){var gi=g[i],dh=R.se[i]-R.se[i-1],dt=tc[i]-tc[i-1];
+    if(dh>0){var q=gi>=25?3:gi>=15?2:gi>=10?1:0;ub[q].d+=st;ub[q].h+=dh;ub[q].t+=dt}
+    if(gi<=-15){db.d15+=st;if(dh<0)db.l15-=dh}if(gi<=-20){db.d20+=st;if(dh<0)db.l20-=dh}}
+  var cl=R.segs.filter(function(s){return s.up}).sort(function(x,y){return y.gain-x.gain}).slice(0,5).sort(function(x,y){return x.a-y.a}),ps=toMin(planStart)*60000,late=0,night=0,tg=0;
+  cl=cl.map(function(s){var eta=ps+tc[Math.min(N,s.a)],ck=((eta%86400000)+86400000)%86400000,hr=ck/3600000,nt=hr<6||hr>=18,pos=s.a/N,third=pos<1/3?"ต้น":pos<2/3?"กลาง":"ท้าย";
+    tg+=s.gain;if(pos>=2/3)late+=s.gain;if(nt)night+=s.gain;
+    return {k0:s.a*st/1000,k1:s.b*st/1000,gain:s.gain,len:s.len,avg:s.avg,clock:ck,nt:nt,third:third}});
+  return {ub:ub,db:db,cl:cl,lateShare:tg?late/tg:0,nightShare:tg?night/tg:0,mpk:km?R.gain/km:0,hi15:ub[2].h+ub[3].h,ti15:ub[2].t+ub[3].t,gapPace:km?t/60000/km:0,km:km,gain:R.gain,keff:keff,index:idx,level:lv[0],color:lv[1],share:sh,steep:{avg:best,at:bi*st/1000},tc:tc,time:t}}
+function fmtDur(ms){var m=Math.round(ms/60000),h=Math.floor(Math.abs(m)/60);return (m<0?"-":"")+h+":"+pad(Math.abs(m)%60)}
+function renderDiff(){
+  var box=$("diffBody");if(!box)return;box.textContent="";
+  if(!route||route.ghost){var p=document.createElement("p");p.className="note";p.textContent="โหลด GPX เพื่อดูความยากของเส้นทาง";box.appendChild(p);return}
+  var D=diffCalc(route,dPace(),dFat()),el=function(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+  var top=el("div","dtop"),bd=el("span","dbadge",D.level);bd.style.background=D.color;top.appendChild(bd);
+  top.appendChild(el("span","dnum mono","Km-effort "+D.keff.toFixed(0)));top.appendChild(el("span","dnum mono","คะแนนความยาก "+D.index.toFixed(0)));box.appendChild(top);
+  box.appendChild(el("p","note","Km-effort = ระยะทาง (กม.) + ไต่สะสม (ม.) ÷ 100 · คะแนนความยากเพิ่มน้ำหนักถ้ามีทางชันเกิน 15% มาก · ระดับ: ง่าย &lt;12, ปานกลาง &lt;25, ยาก &lt;45, ยากมาก &lt;75, โหด ≥75".replace(/&lt;/g,"<")));
+  var info=el("div","dgrid");
+  [["ระยะทาง",D.km.toFixed(1)+" กม."],["ไต่สะสม",Math.round(D.gain).toLocaleString("en-US")+" ม."],["จุดสูงสุด",Math.round(route.max).toLocaleString("en-US")+" ม."],["กม.ที่ชันที่สุด","เฉลี่ย "+D.steep.avg.toFixed(1)+"% ที่กม. "+D.steep.at.toFixed(1)]].forEach(function(r){var c=el("div","dcell");c.appendChild(el("div","dl",r[0]));c.appendChild(el("div","dv mono",r[1]));info.appendChild(c)});box.appendChild(info);
+  var bars=el("div","dbars");
+  [["ขึ้น ≥10%",D.share.up10,"#e6a100"],["ขึ้น ≥15%",D.share.up15,"#e8590c"],["ขึ้น ≥25%",D.share.up25,"#c92a2a"],["ลง ≥15%",D.share.dn15,"#4c6ef5"],["ลง ≥25%",D.share.dn25,"#364fc7"]].forEach(function(r){
+    var row=el("div","dbar"),l=el("span","dl",r[0]),tr=el("span","dtr"),f=el("i");f.style.width=Math.max(1,Math.round(r[1]*100))+"%";f.style.background=r[2];tr.appendChild(f);row.appendChild(l);row.appendChild(tr);row.appendChild(el("span","dv mono",(r[1]*100).toFixed(1)+"%"));bars.appendChild(row)});
+  box.appendChild(el("div","dsec","สัดส่วนความชัน (% ของระยะทาง)"));box.appendChild(bars);
+  box.appendChild(el("div","dsec","ไต่ตามช่วงความชัน (ขาขึ้น)"));
+  var t1=el("table","dtb"),h1=el("tr");["ช่วงชัน","ระยะ กม.","ไต่ ม.","% ไต่","เวลา"].forEach(function(h){h1.appendChild(el("th",null,h))});t1.appendChild(h1);
+  D.ub.forEach(function(u){var r=el("tr");[u.n,(u.d/1000).toFixed(1),Math.round(u.h),(D.gain?u.h/D.gain*100:0).toFixed(0)+"%",fmtDur(u.t)].forEach(function(x,j){r.appendChild(el("td",j?"mono":null,x))});t1.appendChild(r)});box.appendChild(t1);
+  box.appendChild(el("p","note","ไต่ในช่วงชัน >15%: "+Math.round(D.hi15)+" ม. ("+(D.gain?D.hi15/D.gain*100:0).toFixed(0)+"% ของไต่ทั้งหมด) ≈ "+fmtDur(D.ti15)+" ชม. ที่ต้องเดิน/ใช้โพล · ไต่ต่อกิโลเมตร "+D.mpk.toFixed(0)+" ม./กม."));
+  box.appendChild(el("div","dsec","ขาลงชัน"));
+  box.appendChild(el("p","note","ลงชันเกิน 15%: "+(D.db.d15/1000).toFixed(1)+" กม. (ลง "+Math.round(D.db.l15)+" ม.) · เกิน 20%: "+(D.db.d20/1000).toFixed(1)+" กม. (ลง "+Math.round(D.db.l20)+" ม.) ทำให้ต้นขาล้าและกระทบเวลา"));
+  box.appendChild(el("div","dsec","ลูกไต่ใหญ่ 5 ลูก (ตามลำดับเส้นทาง)"));
+  var t2=el("table","dtb"),h2=el("tr");["กม.","+ม.","ยาว กม.","ชัน","ถึงราว","ช่วง"].forEach(function(h){h2.appendChild(el("th",null,h))});t2.appendChild(h2);
+  D.cl.forEach(function(c){var r=el("tr");[c.k0.toFixed(1)+"–"+c.k1.toFixed(1),Math.round(c.gain),(c.len/1000).toFixed(1),c.avg.toFixed(0)+"%",pad(Math.floor(c.clock/3600000))+":"+pad(Math.floor(c.clock/60000)%60)+(c.nt?" 🌙":""),c.third].forEach(function(x,j){r.appendChild(el("td",j?"mono":"mono",x))});t2.appendChild(r)});box.appendChild(t2);
+  box.appendChild(el("p","note","ลูกใหญ่อยู่ช่วงท้าย (1/3 หลัง) "+(D.lateShare*100).toFixed(0)+"% ของไต่ · ตอนกลางคืน (18:00–06:00 ตามเวลาออกตัว "+planStart+") "+(D.nightShare*100).toFixed(0)+"% — ยิ่งสูงยิ่งหนักกว่าลูกเดียวกันช่วงต้น/กลางวัน"));
+  box.appendChild(el("div","dsec","เวลาที่คาดว่าใช้ (ปรับตามความชัน GAP)"));
+  var tm=el("div","dtime");tm.appendChild(el("b","mono",fmtDur(D.time)+" ชม."));tm.appendChild(el("span","note"," เพซทางราบ "+dPace()+" นาที/กม. ≈ เพซเฉลี่ย "+D.gapPace.toFixed(1)+" นาที/กม. รวมความชัน + ความล้า "+dFat()+"% ต่อ 10 กม. ค่าประมาณจากสูตรทั่วไป ไม่ใช่เวลาจริง"));box.appendChild(tm);
+  var sorted=cps.slice().sort(function(a,b){return a.km-b.km}).filter(function(c){return c.km>0&&c.km<=route.total/1000+0.5});
+  if(sorted.length){
+    var tb=el("table","dtb"),hd=el("tr");["จุด","กม.","ถึงเมื่อ","cutoff","เหลือ"].forEach(function(h){hd.appendChild(el("th",null,h))});tb.appendChild(hd);
+    sorted.forEach(function(cp){var ix=clamp(idxAt(Math.min(cp.km,route.total/1000)),0,route.n),eta=D.tc[ix],cut=offsetMs(cp),buf=cut-eta,tr=el("tr");
+      var clock=((toMin(planStart)*60000+eta)%86400000),day=Math.floor((toMin(planStart)*60000+eta)/86400000);
+      tr.appendChild(el("td",null,cp.name||"CP"));tr.appendChild(el("td","mono",String(cp.km)));
+      tr.appendChild(el("td","mono",pad(Math.floor(clock/3600000))+":"+pad(Math.floor(clock/60000)%60)+(day>0?" +"+day:"")));
+      tr.appendChild(el("td","mono",cp.time));var bc=el("td","mono",fmtDur(buf));bc.style.color=buf<0?"#c92a2a":(buf<30*60000?"#e6a100":"#3aa655");bc.style.fontWeight="700";tr.appendChild(bc);tb.appendChild(tr)});
+    box.appendChild(el("div","dsec","เทียบ cutoff (ออกตัว "+planStart+" น.)"));box.appendChild(tb)}
+}
+
 /* ================= canvas helpers ================= */
 function setup(cv){var r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;
   cv.width=Math.max(1,Math.round(r.width*d));cv.height=Math.max(1,Math.round(r.height*d));
@@ -871,6 +976,7 @@ function renderCps(){
     tr.querySelector(".x").onclick=function(){cps.splice(i,1);save();renderCps();drawAll();tick()};
     tb.appendChild(tr);
   });
+  try{renderDiff()}catch(e){}
 }
 function tick(){
   var now=nowMs(),d=new Date(now);
@@ -914,23 +1020,30 @@ function onPos(){var km=runnerKm();checkAlerts(km);hillLine(km);if(follow)center
 function setRoute(r,persist){
   if(!r){route=null;selSeg=null;scrubKm=null;lastKm=null;pv.a=0;pv.b=1;buildEvents();$("simKm").max=1;
     $("gTotal").textContent="-";$("gGain").textContent="-";$("gMax").textContent="-";
-    renderHills();updateTileEstimate();hillLine(runnerKm());drawAll();tick();return}
+    renderHills();renderDiff();updateTileEstimate();hillLine(runnerKm());drawAll();tick();return}
   route=r;selSeg=null;scrubKm=null;lastKm=null;pv.a=0;pv.b=1;buildEvents();
   var km=Math.floor(r.total/100)/10;$("simKm").max=Math.max(km,1);
   if(simKm>km){simKm=0;$("simKm").value=0;$("simKmV").textContent="0.0"}
   $("gTotal").textContent=(r.total/1000).toFixed(1)+" กม.";$("gGain").textContent=Math.round(r.gain)+" ม.";$("gMax").textContent=Math.round(r.max)+" ม.";
   if(persist){var ok=LS.set("tcc.route",JSON.stringify({name:r.name,pts:r.pts}));
     $("gpxMsg").className="msg";$("gpxMsg").textContent=(r.name?r.name+" · ":"")+(r.total/1000).toFixed(1)+" กม. "+(ok?"บันทึกไว้ใช้ออฟไลน์แล้ว":"โหลดแล้ว แต่บันทึกไว้ในเครื่องไม่ได้")}
-  fitRoute();renderHills();updateTileEstimate();hillLine(runnerKm());drawAll();tick();
+  fitRoute();renderHills();renderDiff();updateTileEstimate();hillLine(runnerKm());drawAll();tick();
 }
 $("file").addEventListener("change",function(e){
   var f=e.target.files&&e.target.files[0];if(!f)return;
   var msg=$("gpxMsg");msg.className="msg";msg.textContent="กำลังอ่าน...";
+  if(f.size>6*1048576){
+    gpxStream(f,function(p){msg.textContent="กำลังอ่านไฟล์ใหญ่ "+Math.round(f.size/1048576)+" MB… "+Math.round(p*100)+"%"}).then(function(res){
+      try{setRoute(build(gpxStreamRoute(res,f.name.replace(/\.gpx$/i,""))),true);msg.className="msg";msg.textContent="อ่านไฟล์ใหญ่สำเร็จ ("+res.count.toLocaleString("en-US")+" จุด ลดเหลือที่ใช้งาน)"}catch(err){msg.className="msg err";msg.textContent=err.message}
+    }).catch(function(err){msg.className="msg err";msg.textContent=err.message});return}
   var fr=new FileReader();
   fr.onload=function(){try{setRoute(build(parseGpx(String(fr.result),f.name.replace(/\.gpx$/i,""))),true)}catch(err){msg.className="msg err";msg.textContent=err.message}};
   fr.onerror=function(){msg.className="msg err";msg.textContent="อ่านไฟล์ไม่สำเร็จ"};
   fr.readAsText(f);
 });
+$("dPace").value=dPace();$("dFat").value=String(dFat());
+$("dPace").oninput=function(){var v=parseFloat($("dPace").value);if(isFinite(v)&&v>=2&&v<=30){S.dpace=v;save();renderDiff()}};
+$("dFat").onchange=function(){S.dfat=parseFloat($("dFat").value);save();renderDiff()};
 $("sampleBtn").onclick=function(){setRoute(sampleRoute(),false);$("gpxMsg").className="msg";$("gpxMsg").textContent="ใช้เส้นทางตัวอย่าง ไม่ได้บันทึกไว้ในเครื่อง"};
 var clearArm=false;
 $("clearBtn").onclick=function(){var b=$("clearBtn");
@@ -943,7 +1056,7 @@ var rstArm=false;
 $("resetBtn").onclick=function(){var b=$("resetBtn");
   if(!rstArm){rstArm=true;b.textContent="กดอีกครั้งเพื่อยืนยัน";setTimeout(function(){rstArm=false;b.textContent="รีเซ็ตการสตาร์ท"},3000);return}
   rstArm=false;b.textContent="รีเซ็ตการสตาร์ท";startTs=null;save();tick()};
-$("planStart").oninput=function(e){if(e.target.value){planStart=e.target.value;save();tick()}};
+$("planStart").oninput=function(e){if(e.target.value){planStart=e.target.value;save();tick();renderDiff()}};
 $("addCp").onclick=function(){var last=cps[cps.length-1];cps.push({name:"CP"+(cps.length+1),km:last?last.km:0,time:last?last.time:"12:00"});save();renderCps();tick()};
 $("simKm").oninput=function(e){simKm=parseFloat(e.target.value)||0;$("simKmV").textContent=simKm.toFixed(1);save();onPos()};
 $("shift").oninput=function(e){shiftH=parseFloat(e.target.value)||0;$("shiftV").textContent=shiftH.toFixed(1);save();tick()};
@@ -1412,28 +1525,51 @@ function rpLoad(){
   }).catch(function(e){m.className="msg err";m.textContent=(e&&/HTTP (401|403)/.test(e.message))?"อ่านประวัติไม่ได้: ต้องอัปเดตกฎ (rules) ใน Firebase ก่อน":"โหลดประวัติไม่ได้ (ไม่มีสัญญาณ)"});
 }
 /* นำเข้า GPX (มีเวลา) มาเล่นย้อนหลังในเครื่อง ไม่ส่งขึ้น Firebase */
-function gpxTimed(text){
+function gpxTimed(text,synth){
   var doc=new DOMParser().parseFromString(text,"application/xml");
   if(doc.getElementsByTagName("parsererror").length)throw new Error("อ่านไฟล์ไม่ได้");
-  var nodes=doc.getElementsByTagName("trkpt"),pts=[],bad=0;
-  for(var i=0;i<nodes.length;i++){var la=parseFloat(nodes[i].getAttribute("lat")),lo=parseFloat(nodes[i].getAttribute("lon")),te=nodes[i].getElementsByTagName("time")[0],t=te?Date.parse(te.textContent):NaN;
-    if(isNaN(la)||isNaN(lo))continue;if(isNaN(t)){bad++;continue}pts.push([t,Math.round(la*1e5)/1e5,Math.round(lo*1e5)/1e5,null])}
-  if(pts.length<2)throw new Error("ไฟล์นี้ไม่มีเวลาในจุดเส้นทาง เล่นย้อนหลังตามเวลาไม่ได้");
-  pts.sort(function(a,b){return a[0]-b[0]});
+  var tags=function(n,name){var l=n.getElementsByTagNameNS("*",name);return l.length?l:n.getElementsByTagName(name)};
+  var nodes=tags(doc,"trkpt");if(!nodes.length)nodes=tags(doc,"rtept");
+  var raw=[],timed=[];
+  for(var i=0;i<nodes.length;i++){var la=parseFloat(nodes[i].getAttribute("lat")),lo=parseFloat(nodes[i].getAttribute("lon"));if(isNaN(la)||isNaN(lo))continue;
+    var te=tags(nodes[i],"time")[0],t=te?Date.parse(te.textContent.trim()):NaN,ee=tags(nodes[i],"ele")[0],ev=ee?parseFloat(ee.textContent):NaN;
+    raw.push({la:la,lo:lo,e:isNaN(ev)?null:ev});if(!isNaN(t))timed.push([t,Math.round(la*1e5)/1e5,Math.round(lo*1e5)/1e5,null])}
+  if(raw.length<2)throw new Error("ไม่พบจุดเส้นทางในไฟล์ (trkpt/rtept)");
+  var pts;
+  if(timed.length>=2&&timed.length>=raw.length*.5){pts=timed;pts.sort(function(a,b){return a[0]-b[0]})}
+  else{
+    if(!synth){var er=new Error("NOTIME");er.notime=true;throw er}
+    // ไม่มีเวลา (เช่นเส้นทางแผนจากแอปอื่น): สร้างเวลาสมมติจากเพซ + เวลาเพิ่มตามทางขึ้น
+    var d=0,asc=0,t0=synth.start,base=raw[0].e;pts=[];
+    raw.forEach(function(p,k){if(k){d+=hav(raw[k-1].la,raw[k-1].lo,p.la,p.lo)}
+      if(p.e!=null){if(base==null)base=p.e;if(p.e-base>=3){asc+=p.e-base;base=p.e}else if(p.e<base)base=p.e}
+      pts.push([t0+(d/1000*synth.pace*60+asc*6)*1000,Math.round(p.la*1e5)/1e5,Math.round(p.lo*1e5)/1e5,null])})}
   var out=[];pts.forEach(function(p){var l=out[out.length-1];if(!l||p[0]-l[0]>=5000)out.push(p)});
+  if(out.length<2)throw new Error("จุดเวลาไม่พอ");
   if(out.length>4000){var o2=[],st=(out.length-1)/3999;for(var q=0;q<4000;q++)o2.push(out[Math.round(q*st)]);out=o2}
   return out}
 function rpImportFiles(files){
   var m=$("rpMsg");m.className="msg";m.textContent="กำลังอ่านไฟล์…";
-  var jobs=Array.prototype.slice.call(files,0,8).map(function(f,idx){return new Promise(function(res){
-    var fr=new FileReader();fr.onload=function(){try{res({name:f.name.replace(/\.gpx$/i,"").slice(0,24),text:String(fr.result),pts:gpxTimed(String(fr.result)),idx:idx})}catch(e){res({err:f.name+": "+e.message})}};fr.onerror=function(){res({err:f.name+": อ่านไม่ได้"})};fr.readAsText(f)})});
+  var list0=Array.prototype.slice.call(files,0,8),prog=list0.map(function(){return 0});
+  var jobs=list0.map(function(f,idx){var nm=f.name.replace(/\.gpx$/i,"").slice(0,24);
+    return gpxStream(f,function(p){prog[idx]=p;m.textContent="กำลังอ่านไฟล์ "+Math.round(prog.reduce(function(a,b){return a+b},0)/prog.length*100)+"%"+(f.size>6*1048576?" (ไฟล์ใหญ่ "+Math.round(f.size/1048576)+" MB)":"")}).then(function(res){
+      try{return {name:nm,res:res,pts:gpxStreamTimed(res),idx:idx}}catch(e){return e.notime?{name:nm,res:res,need:true,idx:idx,fn:f.name}:{err:f.name+": "+e.message}}
+    }).catch(function(e){return {err:f.name+": "+e.message}})});
   Promise.all(jobs).then(function(rs){
-    var errs=rs.filter(function(r){return r.err}).map(function(r){return r.err}),ok=rs.filter(function(r){return !r.err});
+    var needs=rs.filter(function(r){return r.need}),synthNote="";
+    if(needs.length){
+      var pv=prompt("ไฟล์ GPX "+needs.length+" ไฟล์ไม่มีเวลาบันทึก (เช่นเส้นทางแผนจากแอปอื่น) จะเล่นตามเพซสมมติ\nใส่เพซบนทางราบ (นาที/กม.) ช่วงไต่จะเพิ่มเวลาให้อัตโนมัติ:","7"),pace=parseFloat(String(pv||"").replace(",","."));
+      if(isFinite(pace)&&pace>=2&&pace<=30){
+        var ps=/^\d{1,2}:\d{2}$/.test(planStart||"")?planStart:"06:00",hm=ps.split(":"),dt=new Date();dt.setHours(+hm[0],+hm[1],0,0);
+        needs.forEach(function(r){try{r.pts=gpxStreamTimed(r.res,{pace:pace,start:dt.getTime()});r.need=false;r.name=(r.name+" (สมมติ)").slice(0,24);synthNote="เวลาสมมติเพซ "+pace+" นาที/กม. ออกตัว "+ps}catch(e){r.err=r.fn+": "+e.message}})
+      }else needs.forEach(function(r){r.err=r.fn+": ไม่มีเวลาในไฟล์ และไม่ได้ใส่เพซสมมติ"})}
+    var errs=rs.filter(function(r){return r.err}).map(function(r){return r.err}),ok=rs.filter(function(r){return !r.err&&r.pts});
     if(!ok.length){m.className="msg err";m.textContent=errs.join(" · ")||"ไม่มีไฟล์ที่เล่นได้";return}
-    if(!route){try{var R=build(parseGpx(ok[0].text,ok[0].name));RP.tmpRoute=true;setRoute(R,false)}catch(e){}}
+    if(!route){try{var R=build(gpxStreamRoute(ok[0].res,ok[0].name));RP.tmpRoute=true;setRoute(R,false)}catch(e){}}
+    ok.forEach(function(r){r.res=null});
     var ids=ok.map(function(r,i){return "g"+i}),colors=assignColors(ids);
     var list=ok.map(function(r,i){rpKm(r.pts);return {id:ids[i],name:r.name,av:avFallback(ids[i]+r.name),color:colors[ids[i]],pts:r.pts,me:false}});
-    rpFinish(list,"");if(errs.length){m.className="msg err";m.textContent="ข้ามบางไฟล์: "+errs.join(" · ")}
+    rpFinish(list,"");m.className="msg";m.textContent=synthNote;if(errs.length){m.className="msg err";m.textContent="ข้ามบางไฟล์: "+errs.join(" · ")}
   })}
 function rpAt(d,T){var p=d.pts;if(T<p[0][0])return null;var n=p.length;if(T>=p[n-1][0])return {lat:p[n-1][1],lon:p[n-1][2],km:p[n-1][3],end:true,i:n-1};
   var lo=0,hi=n-1;while(hi-lo>1){var m=(lo+hi)>>1;if(p[m][0]<=T)lo=m;else hi=m}
@@ -1608,7 +1744,7 @@ var SHT={green:["เขียวเข้ม","#1f3a2c","#2fd08f"],forest:["เ�
   black:["ดำ","#111111","#ff6b35"],graphite:["กราไฟต์","#2b2d31","#00d1b2"],cream:["ครีม","#f6f3ec","#d9480f"],sunset:["พระอาทิตย์ตก","#3a1c14","#ff8a3d"],orange:["ส้มสด","#e8590c","#fff3bf"],
   purple:["ม่วง","#2a1745","#c77dff"],wine:["ไวน์","#3b0d1f","#ff6b8b"],pink:["ชมพู","#fff0f5","#e0457b"],red:["แดง","#b3201a","#ffd166"],white:["ขาว","#ffffff","#e8590c"],custom:["กำหนดเอง","#1f3a2c","#2fd08f"]};
 var SHFONT={app:null,serif:"Georgia,'Noto Serif Thai','Times New Roman',serif",mono:"ui-monospace,Menlo,Consolas,monospace",bold:"Impact,'Arial Black','Noto Sans Thai',sans-serif"};
-var SHST=[["dist","ระยะทาง"],["gain","ไต่ขึ้นรวม"],["loss","ลงรวม"],["max","จุดสูงสุด"],["min","จุดต่ำสุด"],["time","เวลารวม"],["pace","เพซเฉลี่ย"],["speed","ความเร็วเฉลี่ย"]];
+var SHST=[["dist","ระยะทาง"],["gain","ไต่ขึ้นรวม"],["loss","ลงรวม"],["max","จุดสูงสุด"],["min","จุดต่ำสุด"],["time","เวลารวม"],["pace","เพซเฉลี่ย"],["speed","ความเร็วเฉลี่ย"],["keff","Km-effort"],["diff","ระดับความยาก"]];
 var SHNAME={route:"เส้นทาง",title:"ชื่อรายการ",sub:"วันที่/คำบรรยาย",chart:"กราฟความสูง",chars:"ตัวละคร",foot:"ชื่อแอป"};
 SHST.forEach(function(s){SHNAME["st_"+s[0]]=s[1]});
 function shTheme(o){var t=SHT[o.theme]||SHT.green,bg=t[1],acc=t[2];if(o.theme==="custom"){bg=o.cbg;acc=o.cacc}
@@ -1720,7 +1856,7 @@ function shDraw(cv,o,D,chars,pend,ui){
   // ตัวเลข: แต่ละค่าเป็นบล็อกลากได้
   var val={dist:function(){return [(D.dist/1000).toFixed(1),"กม."]},gain:function(){return [Math.round(D.gain).toLocaleString("en-US"),"ม."]},loss:function(){return [Math.round(D.loss).toLocaleString("en-US"),"ม."]},
     max:function(){return [Math.round(D.max).toLocaleString("en-US"),"ม."]},min:function(){return [Math.round(D.min).toLocaleString("en-US"),"ม."]},time:function(){return [shFmtT(D.time),""]},
-    pace:function(){return [shFmtPace(D.pace),"/กม."]},speed:function(){return [((D.dist/1000)/(D.time/3.6e6)).toFixed(1),"กม./ชม."]}};
+    pace:function(){return [shFmtPace(D.pace),"/กม."]},speed:function(){return [((D.dist/1000)/(D.time/3.6e6)).toFixed(1),"กม./ชม."]},keff:function(){var q=diffCalc(route,dPace(),dFat());return [q.keff.toFixed(0),""]},diff:function(){var q=diffCalc(route,dPace(),dFat());return [q.level,""]}};
   var lab={};SHST.forEach(function(s){lab[s[0]]=s[1]});
   if(o.tpl!=="route")o.stats.forEach(function(id){blk("st_"+id,function(r){shadow(sh);var vs=U*.075,v=val[id]();c.textAlign="left";c.font="700 "+vs+"px "+font;var w0=c.measureText(v[0]).width+(v[1]?c.measureText(" "+v[1]).width*.42:0);if(w0>r.w-U*.02)vs=vs*(r.w-U*.02)/w0;c.font="700 "+vs+"px "+font;c.fillStyle=ink;c.fillText(v[0],r.x,r.y+vs);var vw=c.measureText(v[0]).width;
       if(v[1]){c.font="600 "+vs*.42+"px "+font;c.fillStyle=sub;c.fillText(" "+v[1],r.x+vw,r.y+vs)}
@@ -1740,7 +1876,7 @@ function shRender(){
   var o=shOpts(),src=SH.src.filter(function(s){return s.k===$("shSrc").value})[0]||SH.src[0];if(!src)return;
   SH.cur=src;
   if(SH.dk!==src.k){SH.data=shCompute(src);SH.dk=src.k;
-    var D=SH.data,av={dist:true,gain:D.hasEle,loss:D.hasEle,max:D.hasEle,min:D.hasEle,time:D.time!=null,pace:D.pace!=null,speed:D.time!=null};
+    var D=SH.data,av={dist:true,gain:D.hasEle,loss:D.hasEle,max:D.hasEle,min:D.hasEle,time:D.time!=null,pace:D.pace!=null,speed:D.time!=null,keff:!!(route&&!route.ghost),diff:!!(route&&!route.ghost)};
     Array.prototype.forEach.call(document.querySelectorAll("[data-st]"),function(e){var k=e.getAttribute("data-st");e.disabled=!av[k];if(!av[k])e.checked=false});
     var dc=$("shChart");if(!D.hasEle){dc.checked=false;dc.disabled=true}else dc.disabled=false;
     $("shAv").value=SH.avOv[shMyKey(src)]==null?"":String(SH.avOv[shMyKey(src)]);$("shName").value=SH.nmOv[shMyKey(src)]!=null?SH.nmOv[shMyKey(src)]:src.name}

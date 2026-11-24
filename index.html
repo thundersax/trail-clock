@@ -110,6 +110,12 @@
     </div>
     <div class="htable" id="hills"></div>
     <p class="note" id="hillNote"></p>
+    <div class="card diffcard">
+      <h3 class="dh">ความยากของเส้นทาง</h3>
+      <div class="row"><label class="dl">เพซทางราบ (นาที/กม.) <input type="number" id="dPace" min="2" max="30" step="0.25" value="7" style="width:90px"></label>
+      <label class="dl">ความล้า <select id="dFat"><option value="0">ไม่คิด</option><option value="0.5">ปกติ (+0.5% ต่อ 10 กม.)</option><option value="1">มาก (+1% ต่อ 10 กม.)</option></select></label></div>
+      <div id="diffBody"></div>
+    </div>
   </div>
 
   <!-- Cutoff -->
@@ -302,7 +308,7 @@
     <label>วันที่<input type="text" id="shDate" maxlength="30"></label>
     <label>คำบรรยาย<input type="text" id="shSub" maxlength="40" placeholder="เช่น Nam Nao 54K"></label>
     <div class="shsec wide">ตัวเลขที่แสดง (แต่ละค่าลากได้)</div>
-    <div class="wide shchk"><label><input type="checkbox" data-st="dist" checked> ระยะทาง</label><label><input type="checkbox" data-st="gain" checked> ไต่ขึ้นรวม</label><label><input type="checkbox" data-st="loss"> ลงรวม</label><label><input type="checkbox" data-st="max" checked> จุดสูงสุด</label><label><input type="checkbox" data-st="min"> จุดต่ำสุด</label><label><input type="checkbox" data-st="time" checked> เวลารวม</label><label><input type="checkbox" data-st="pace" checked> เพซเฉลี่ย</label><label><input type="checkbox" data-st="speed"> ความเร็วเฉลี่ย</label></div>
+    <div class="wide shchk"><label><input type="checkbox" data-st="dist" checked> ระยะทาง</label><label><input type="checkbox" data-st="gain" checked> ไต่ขึ้นรวม</label><label><input type="checkbox" data-st="loss"> ลงรวม</label><label><input type="checkbox" data-st="max" checked> จุดสูงสุด</label><label><input type="checkbox" data-st="min"> จุดต่ำสุด</label><label><input type="checkbox" data-st="time" checked> เวลารวม</label><label><input type="checkbox" data-st="pace" checked> เพซเฉลี่ย</label><label><input type="checkbox" data-st="speed"> ความเร็วเฉลี่ย</label><label><input type="checkbox" data-st="keff"> Km-effort</label><label><input type="checkbox" data-st="diff"> ระดับความยาก</label></div>
     <div class="shsec wide">องค์ประกอบ</div>
     <div class="wide shchk"><label><input type="checkbox" id="shRoute" checked> เส้นทาง</label><label><input type="checkbox" id="shCps"> จุด CP</label><label><input type="checkbox" id="shChart" checked> กราฟความสูง</label><label><input type="checkbox" id="shChars" checked> ตัวละคร</label><label><input type="checkbox" id="shGrp" checked> ทั้งกลุ่ม</label><label><input type="checkbox" id="shDateOn" checked> วันที่</label><label><input type="checkbox" id="shFoot" checked> ชื่อแอป</label></div>
   </div>

@@ -544,7 +544,7 @@ function hexRGB(h){h=(h||"").trim();if(h[0]!=="#")return [.5,.5,.5];if(h.length=
 var VS_T=[
 "precision highp float;",
 "attribute vec2 aG;",
-"uniform mat4 uVP;uniform vec3 uTile;uniform vec4 uDemT;uniform float uGrid,uEx,uBase,uSkirt;",
+"uniform mat4 uVP;uniform vec3 uTile;uniform vec4 uDemT;uniform float uGrid,uEx,uBase,uSkirt;uniform vec3 uImgT;",
 "uniform highp sampler2D uDem;",
 "varying vec2 vUV;varying float vSh;",
 "float dec(highp vec4 c){return c.r*65280.0+c.g*255.0+c.b*0.99609375-32768.0;}",
@@ -567,7 +567,7 @@ var VS_T=[
 " float z=uDemT.w>0.5?(h-uBase)*uEx:0.0;",
 " z-=sk*uSkirt;",
 " vec2 w=vec2(uTile.x+g.x*uTile.z,uTile.y-g.y*uTile.z);",
-" vUV=g;vSh=sh;gl_Position=uVP*vec4(w,z,1.0);}"
+" vUV=uImgT.xy+g*uImgT.z;vSh=sh;gl_Position=uVP*vec4(w,z,1.0);}"
 ].join("\n");
 var FS_T=[
 "precision mediump float;varying vec2 vUV;varying float vSh;uniform sampler2D uImg;uniform float uHasImg;uniform vec3 uBg;",
@@ -633,6 +633,35 @@ function texFor(img,isDem){
   G.tex.set(img.src,t);return t;
 }
 
+/* ---- ความสูงพื้นจาก DEM ชุดเดียวกับที่วาด + ไทล์สำรองจากระดับที่หยาบกว่า ---- */
+function srcChain(urlFn,z,x,y,k0,maxUp){
+  var fineU=urlFn(z-k0,x>>k0,y>>k0),res={fine:getImg(fineU),img:null,ox:0,oy:0,sc:1,k:0},k,ok=function(im){return im&&im.complete&&im.naturalWidth&&!im._noCors&&!im._bad};
+  if(ok(res.fine)){res.img=res.fine;res.ox=x/Math.pow(2,k0)-(x>>k0);res.oy=y/Math.pow(2,k0)-(y>>k0);res.sc=1/Math.pow(2,k0);res.k=k0;return res}
+  var cz=Math.max(0,z-k0-maxUp),cu=urlFn(cz,x>>(z-cz),y>>(z-cz));if(!tileCache.has(cu))getImg(cu);
+  for(k=k0+1;k<=k0+maxUp&&z-k>=0;k++){var im=getImg(urlFn(z-k,x>>k,y>>k));
+    if(ok(im)){res.img=im;res.ox=x/Math.pow(2,k)-(x>>k);res.oy=y/Math.pow(2,k)-(y>>k);res.sc=1/Math.pow(2,k);res.k=k;break}}
+  return res}
+var DDC=new Map();
+function demData(img){var e=DDC.get(img.src);if(e!==undefined)return e;
+  try{var cv=document.createElement("canvas");cv.width=cv.height=256;var g=cv.getContext("2d",{willReadFrequently:true});g.drawImage(img,0,0,256,256);e=g.getImageData(0,0,256,256).data}catch(er){e=null}
+  DDC.set(img.src,e);if(DDC.size>80)DDC.delete(DDC.keys().next().value);return e}
+function pxH(d,x,y){x=x<0?0:x>255?255:x;y=y<0?0:y>255?255:y;var k=(y*256+x)*4;return d[k]*256+d[k+1]+d[k+2]/256-32768}
+function dBil(d,tx,ty){var px=tx*256-0.5,py=ty*256-0.5,ix=Math.floor(px),iy=Math.floor(py),fx=px-ix,fy=py-iy,
+  a=pxH(d,ix,iy),b=pxH(d,ix+1,iy),c=pxH(d,ix,iy+1),e=pxH(d,ix+1,iy+1);return (a+(b-a)*fx)*(1-fy)+(c+(e-c)*fx)*fy}
+function terrH(u,v){ // ความสูงพื้น ณ (u,v) เหมือนที่ตาข่ายภูมิประเทศวาดจริง; null ถ้านอกกรอบหรือยังไม่มี DEM
+  var z0=G.z0;if(!z0||!G.tm)return null;var nt=Math.pow(2,z0),X=u*nt,Y=v*nt,tx=Math.floor(X),ty=Math.floor(Y);
+  if(ty<0||ty>=nt)return null;var s=G.tm[(((tx%nt)+nt)%nt)+","+ty];if(!s||!s.img)return null;var d=demData(s.img);if(!d)return null;
+  var N=G.grid,fxg=(X-tx)*N,fyg=(Y-ty)*N,i=Math.min(N-1,Math.floor(fxg)),j=Math.min(N-1,Math.floor(fyg)),fx=fxg-i,fy=fyg-j,
+  H=function(a,b){return dBil(d,s.ox+a/N*s.sc,s.oy+b/N*s.sc)},ha=H(i,j),hb=H(i+1,j),hc=H(i,j+1),hd=H(i+1,j+1);
+  return fx+fy<=1?ha+fx*(hb-ha)+fy*(hc-ha):hd+(1-fx)*(hc-hd)+(1-fy)*(hb-hd)}
+window.TCC_3D={terrH:terrH,G:G,draw:reqDraw,MV:function(){return MV}};
+function drapeRoute(){ // วางเส้นทางลงบนพื้น DEM; จุดนอกกรอบใช้ความสูง GPX ปรับค่าเฉลี่ยส่วนต่างให้ต่อเนื่อง
+  var n=route.n,hz=new Float32Array(n+1),ok=new Uint8Array(n+1),i,sum=0,cn=0;
+  for(i=0;i<=n;i++){var h=terrH(route.mu[i],route.mv[i]);if(h!=null){hz[i]=h;ok[i]=1;sum+=h-route.se[i];cn++}}
+  var bias=cn?sum/cn:0;G.bias=bias;for(i=0;i<=n;i++)if(!ok[i])hz[i]=route.se[i]+bias;
+  var g=G.geo,d,o,P,Q;
+  for(i=0;i<n;i++){P=i;Q=i+1;for(d=0;d<4;d++){o=(i*4+d)*8;var f=d<2;g[o+2]=hz[f?P:Q];g[o+5]=hz[f?Q:P]}}
+  var gl=G.gl;gl.bindBuffer(gl.ARRAY_BUFFER,G.bufGeo);gl.bufferData(gl.ARRAY_BUFFER,g,gl.STATIC_DRAW)}
 /* ---- เส้นทางสำหรับ 3D ---- */
 function buildRoute3d(){
   var gl=G.gl,n=route.n,i,u0=0,v0=0,mn=1e9,sum=0;
@@ -646,7 +675,7 @@ function buildRoute3d(){
       geo[o++]=X(a);geo[o++]=Y(a);geo[o++]=route.se[a];geo[o++]=X(b);geo[o++]=Y(b);geo[o++]=route.se[b];geo[o++]=defs[d][2];geo[o++]=defs[d][3]}
     var v=i*4;idx.set([v,v+1,v+2,v+2,v+1,v+3],i*6);
   }
-  G.nSeg=n;G.bufGeo=G.bufGeo||gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,G.bufGeo);gl.bufferData(gl.ARRAY_BUFFER,geo,gl.STATIC_DRAW);
+  G.geo=geo;G.hSig=null;G.hRoute=null;G.nSeg=n;G.bufGeo=G.bufGeo||gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,G.bufGeo);gl.bufferData(gl.ARRAY_BUFFER,geo,gl.STATIC_DRAW);
   G.bufRI=G.bufRI||gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,G.bufRI);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);
   G.bufCol=G.bufCol||gl.createBuffer();G.col=new Float32Array(n*4*3);
   G.gcol=new Float32Array(n*3);for(i=0;i<n;i++){var c=gcRGB(route.grade[i]);G.gcol[i*3]=c[0]/255;G.gcol[i*3+1]=c[1]/255;G.gcol[i*3+2]=c[2]/255}
@@ -687,31 +716,39 @@ function draw3d0(){
   gl.viewport(0,0,gw,gh);gl.clearColor(bg[0],bg[1],bg[2],1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   // ภูมิประเทศ
   var T=G.T,z0=clamp(Math.round(MV.z),3,16),nt=Math.pow(2,z0),cx=Math.floor(MV.u*nt),cy=Math.floor(MV.v*nt),R=z0>=13?3:2;
-  var surf=hexRGB(css("--surface")),dz=Math.min(z0,14),sh=z0-dz,sc=1/Math.pow(2,sh),centerDem=0,loading=0,imgFail=0;
+  var surf=hexRGB(css("--surface")),k0=Math.max(0,z0-14),centerDem=0,loading=0,imgFail=0,tl=[],sig=z0+":",tq,ty2,tx2;
+  G.z0=z0;G.k0=k0;G.tm={};
+  for(ty2=cy-R;ty2<=cy+R;ty2++){if(ty2<0||ty2>=nt)continue;for(tx2=cx-R;tx2<=cx+R;tx2++)tl.push({tx:tx2,ty:ty2,wx:((tx2%nt)+nt)%nt,d:Math.abs(tx2-cx)+Math.abs(ty2-cy)})}
+  tl.sort(function(a,b){return a.d-b.d});
   gl.useProgram(T.p);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.BLEND);
   gl.bindBuffer(gl.ARRAY_BUFFER,G.bufG);var aG=gl.getAttribLocation(T.p,"aG");gl.enableVertexAttribArray(aG);gl.vertexAttribPointer(aG,2,gl.FLOAT,false,0,0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,G.bufI);
   gl.uniformMatrix4fv(T.u.uVP,false,VP);gl.uniform1f(T.u.uGrid,G.grid);gl.uniform1f(T.u.uEx,ex);gl.uniform1f(T.u.uBase,G.base);gl.uniform1f(T.u.uSkirt,500);
   gl.uniform3f(T.u.uBg,surf[0],surf[1],surf[2]);gl.uniform1i(T.u.uImg,0);gl.uniform1i(T.u.uDem,1);
-  for(var ty2=cy-R;ty2<=cy+R;ty2++){
-    if(ty2<0||ty2>=nt)continue;
-    for(var tx2=cx-R;tx2<=cx+R;tx2++){
-      var wx=((tx2%nt)+nt)%nt,img=getImg(baseUrl(z0,wx,ty2)),tex=texFor(img,false);
-      if(!tex){if(img&&img._noCors&&img.complete&&img.naturalWidth)imgFail++;else if(img&&img._bad)imgFail++;else if(!(img&&img._dead))loading++}
-      var dx=wx>>sh,dy=ty2>>sh,dimg=getImg(demUrl(dz,dx,dy)),dtex=texFor(dimg,true);
-      gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex||G.blank);gl.uniform1f(T.u.uHasImg,tex?1:0);
-      gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,dtex||G.blank);
-      gl.uniform4f(T.u.uDemT,(wx/Math.pow(2,sh))-dx,(ty2/Math.pow(2,sh))-dy,sc,dtex?1:0);
-      gl.uniform3f(T.u.uTile,(tx2/nt-G.u0)*G.mpu,-(ty2/nt-G.v0)*G.mpu,G.mpu/nt);
-      gl.drawElements(gl.TRIANGLES,G.nIdx,gl.UNSIGNED_SHORT,0);
-      if(dtex&&tx2===cx&&ty2===cy)centerDem=1;
-    }
+  for(tq=0;tq<tl.length;tq++){
+    var tt=tl[tq],wx=tt.wx;ty2=tt.ty;tx2=tt.tx;
+    var isrc=srcChain(baseUrl,z0,wx,ty2,0,4),dsrc=srcChain(demUrl,z0,wx,ty2,k0,4),img=isrc.fine,tex=isrc.img?texFor(isrc.img,false):null,dtex=dsrc.img?texFor(dsrc.img,true):null;
+    G.tm[wx+","+ty2]=dsrc;sig+=(dtex?dsrc.k:"x");
+    if(!tex){if(img&&img._noCors&&img.complete&&img.naturalWidth)imgFail++;else if(img&&img._bad)imgFail++;else if(!(img&&img._dead))loading++}
+    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex||G.blank);gl.uniform1f(T.u.uHasImg,tex?1:0);
+    gl.uniform3f(T.u.uImgT,tex?isrc.ox:0,tex?isrc.oy:0,tex?isrc.sc:1);
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,dtex||G.blank);
+    gl.uniform4f(T.u.uDemT,dtex?dsrc.ox:0,dtex?dsrc.oy:0,dtex?dsrc.sc:1,dtex?1:0);
+    gl.uniform3f(T.u.uTile,(tx2/nt-G.u0)*G.mpu,-(ty2/nt-G.v0)*G.mpu,G.mpu/nt);
+    gl.drawElements(gl.TRIANGLES,G.nIdx,gl.UNSIGNED_SHORT,0);
+    if(dtex&&tx2===cx&&ty2===cy)centerDem=1;
   }
   gl.disableVertexAttribArray(aG);
+  // โหลดล่วงหน้าระดับซูมถัดไปตอนที่ว่าง
+  var pk=z0+"/"+cx+"/"+cy;
+  if(!loading&&G.pfKey!==pk&&z0<16){G.pfKey=pk;var pz=z0+1,pn=Math.pow(2,pz),px0=cx*2-1,py0=cy*2-1,pi,pj;
+    for(pj=0;pj<4;pj++)for(pi=0;pi<4;pi++){var qx=((px0+pi)%pn+pn)%pn,qy=py0+pj;if(qy<0||qy>=pn)continue;getImg(baseUrl(pz,qx,qy));if(pz<=14)getImg(demUrl(pz,qx,qy))}}
+  // ความสูงของเส้นทาง = ความสูงพื้นที่วาดจริง (DEM) เมื่อไทล์เปลี่ยนระดับจึงคำนวณใหม่
+  if(centerDem&&(G.hSig!==sig||G.hRoute!==route)){G.hSig=sig;G.hRoute=route;drapeRoute()}
   var wasOn=G.demOn;G.demOn=centerDem;if(wasOn!==centerDem){reqDraw()}
   // เส้นทาง (ไม่ตรวจความลึก วาดทับเสมอ)
   var Rp=G.R;gl.useProgram(Rp.p);gl.disable(gl.DEPTH_TEST);
-  gl.uniformMatrix4fv(Rp.u.uVP,false,VP);gl.uniform2f(Rp.u.uRes,gw,gh);gl.uniform1f(Rp.u.uEx,ex);gl.uniform1f(Rp.u.uBase,G.base);gl.uniform1f(Rp.u.uDemOn,G.demOn);gl.uniform1f(Rp.u.uLift,6);
+  gl.uniformMatrix4fv(Rp.u.uVP,false,VP);gl.uniform2f(Rp.u.uRes,gw,gh);gl.uniform1f(Rp.u.uEx,ex);gl.uniform1f(Rp.u.uBase,G.base);gl.uniform1f(Rp.u.uDemOn,G.demOn);gl.uniform1f(Rp.u.uLift,1.5);
   gl.bindBuffer(gl.ARRAY_BUFFER,G.bufGeo);
   var aP=gl.getAttribLocation(Rp.p,"aP"),aQ=gl.getAttribLocation(Rp.p,"aQ"),aS=gl.getAttribLocation(Rp.p,"aS"),aC=gl.getAttribLocation(Rp.p,"aC");
   gl.enableVertexAttribArray(aP);gl.vertexAttribPointer(aP,3,gl.FLOAT,false,32,0);
@@ -726,10 +763,10 @@ function draw3d0(){
 
   // ส่วนซ้อนทับ: หมุด ป้าย ตำแหน่ง GPS
   var c=ov.getContext("2d");c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);
-  var demOn=G.demOn,zOf=function(k){return (route.se[k]-G.base)*ex*demOn+6};
+  var demOn=G.demOn,zOf=function(u,v,k){var h=demOn?terrH(u,v):null;if(h==null)h=route.se[clamp(k||0,0,route.n)]+(G.bias||0);return (h-G.base)*ex*demOn+1.5};
   var proj=function(x,y,z){var m=VP,px=m[0]*x+m[4]*y+m[8]*z+m[12],py=m[1]*x+m[5]*y+m[9]*z+m[13],pw=m[3]*x+m[7]*y+m[11]*z+m[15];
     if(pw<=0)return null;return [(px/pw*0.5+0.5)*W,(1-(py/pw*0.5+0.5))*H]};
-  var rp=function(k){return proj((route.mu[k]-G.u0)*G.mpu,-(route.mv[k]-G.v0)*G.mpu,zOf(k))};
+  var rp=function(k){return proj((route.mu[k]-G.u0)*G.mpu,-(route.mv[k]-G.v0)*G.mpu,zOf(route.mu[k],route.mv[k],k))};
   c.font="600 12px "+css("--mono");c.textBaseline="middle";c.lineJoin="round";
   if(!route.ghost)cps.forEach(function(cp){var p=rp(idxAt(Math.min(cp.km,route.total/1000)));if(!p)return;
     c.beginPath();c.arc(p[0],p[1],6,0,6.283);c.fillStyle=css("--surface");c.fill();c.lineWidth=2.5;c.strokeStyle=css("--ink");c.stroke();
@@ -738,7 +775,7 @@ function draw3d0(){
   var strokeLine3=function(pts,col,alpha){ // pts: [u,v,ni]
     var step=Math.max(1,Math.ceil(pts.length/1500));
     var pp=[],k;for(k=0;k<pts.length;k+=step){var q=pts[k],ni=q[2];if(ni==null){ni=nearestIn(merc2lat(q[1]),q[0]*360-180,0,route.n).i;q[2]=ni}
-      pp.push(proj((q[0]-G.u0)*G.mpu,-(q[1]-G.v0)*G.mpu,zOf(clamp(ni,0,route.n))))}
+      pp.push(proj((q[0]-G.u0)*G.mpu,-(q[1]-G.v0)*G.mpu,zOf(q[0],q[1],clamp(ni,0,route.n))))}
     if(pp.length<2)return;
     var path=function(){var open=false;c.beginPath();pp.forEach(function(p){if(!p){open=false;return}open?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]);open=true})};
     c.lineJoin="round";c.lineCap="round";path();c.strokeStyle=css("--surface");c.globalAlpha=.9*alpha;c.lineWidth=9;c.stroke();
@@ -748,7 +785,7 @@ function draw3d0(){
   var s0=route.ghost?null:rp(0);if(s0){c.beginPath();c.arc(s0[0],s0[1],5,0,6.283);c.fillStyle=css("--ok");c.fill();c.lineWidth=2;c.strokeStyle=css("--surface");c.stroke()}
   var rr=rp(ri);
   if(gpsFix){
-    var gz=zOf(clamp(gpsFix.ni!=null?gpsFix.ni:ri,0,route.n)),gp=proj((gpsFix.u-G.u0)*G.mpu,-(gpsFix.v-G.v0)*G.mpu,gz);
+    var gz=zOf(gpsFix.u,gpsFix.v,clamp(gpsFix.ni!=null?gpsFix.ni:ri,0,route.n)),gp=proj((gpsFix.u-G.u0)*G.mpu,-(gpsFix.v-G.v0)*G.mpu,gz);
     if(gp){
       if(offRoute&&gpsFix.ni!=null){var np=rp(gpsFix.ni);
         if(np){c.beginPath();c.moveTo(gp[0],gp[1]);c.lineTo(np[0],np[1]);c.setLineDash([6,5]);c.lineWidth=2.5;c.strokeStyle=css("--bad");c.stroke();c.setLineDash([]);
@@ -762,7 +799,7 @@ function draw3d0(){
   if(rr){c.beginPath();c.arc(rr[0],rr[1],(RPON||route.ghost?.01:13),0,6.283);c.fillStyle=css("--accent");c.globalAlpha=.25;c.fill();c.globalAlpha=1;
     if(route.ghost){}else if(gpsFix){c.beginPath();c.arc(rr[0],rr[1],7,0,6.283);c.fillStyle=css("--accent");c.fill();c.lineWidth=2.5;c.strokeStyle=css("--surface");c.stroke()}else if(!route.ghost)ownMarker(c,rr[0],rr[1])}
   grp.friends.forEach(function(f){
-    var fp=proj((f.u-G.u0)*G.mpu,-(f.v-G.v0)*G.mpu,zOf(clamp(f.ni||0,0,route.n)));if(fp)friendMarker(c,fp[0],fp[1],f)});
+    var fp=proj((f.u-G.u0)*G.mpu,-(f.v-G.v0)*G.mpu,zOf(f.u,f.v,clamp(f.ni||0,0,route.n)));if(fp)friendMarker(c,fp[0],fp[1],f)});
   if(RPON)rpOver3d(c,W,H,proj,zOf);
   // สถานะมุมกล้อง + เครดิต
   c.font="10px "+css("--font");c.textBaseline="alphabetic";
@@ -1616,7 +1653,7 @@ function rpDrawAll(c,pf){
 function rpOver2d(c,W,H,ws){rpDrawAll(c,function(lat,lon){return [W/2+((lon+180)/360-MV.u)*ws,H/2+(merc(lat)-MV.v)*ws]})}
 function rpOver3d(c,W,H,proj,zOf){var last=0;
   rpDrawAll(c,function(lat,lon,km){var u=(lon+180)/360,v=merc(lat),k=km!=null?idxAt(clamp(km,0,route.total/1000)):last;last=k;
-    return proj((u-G.u0)*G.mpu,-(v-G.v0)*G.mpu,zOf(clamp(k,0,route.n)))})}
+    return proj((u-G.u0)*G.mpu,-(v-G.v0)*G.mpu,zOf(u,v,clamp(k,0,route.n)))})}
 function rpSplits(){
   var box=$("rpSplit");box.textContent="";if(!RP.data.length||!cps.length)return;
   var sorted=cps.slice().sort(function(a,b){return a.km-b.km});

@@ -12,6 +12,7 @@ var DEF_ATTR="© OpenStreetMap contributors";
 
 /* ================= state ================= */
 var route=null;
+var APP_VER="v29";
 var cps=[
   {name:"CP1",km:21,time:"08:30"},
   {name:"CP2",km:33.2,time:"12:00"},
@@ -33,6 +34,7 @@ function load(){
   var r=LS.get("tcc.route");
   if(r){try{route=build(JSON.parse(r))}catch(e){route=null}}
 }
+try{document.getElementById("appVer").textContent=APP_VER}catch(e){}
 function save(){LS.set("tcc.state",JSON.stringify({cps:(ownPlan?ownPlan.cps:cps),planStart:(ownPlan?ownPlan.ps:planStart),startTs:startTs,simKm:simKm,shiftH:shiftH,S:S}))}
 
 /* ================= helpers ================= */
@@ -85,7 +87,7 @@ function build(o){
   for(i=0;i<=N;i++){var a=Math.max(0,i-k),b=Math.min(N,i+k);grade.push(clamp((se[b]-se[a])/((b-a)*step)*100,-45,45))}
   var R={name:o.name||"",sample:!!o.sample,pts:p,n:N,step:step,total:total,gain:gain,max:mx,
     lat:lat,lon:lon,ele:ele,mu:mu,mv:mv,se:se,grade:grade};
-  R.segs=segments(R);
+  R.segs=segments(R);R.wpts=(o.wpts||[]).slice(0,80);
   return R;
 }
 function segments(R){
@@ -158,15 +160,21 @@ function parseGpx(text,name){
   if(pts.length<2)throw new Error("จุดเส้นทางไม่พอ");
   if(pts.length>6000){var out=[],st=(pts.length-1)/5999;for(var q=0;q<6000;q++)out.push(pts[Math.round(q*st)]);pts=out}
   pts=pts.map(function(q){return [Math.round(q[0]*1e6)/1e6,Math.round(q[1]*1e6)/1e6,Math.round(q[2]*10)/10]});
-  return {name:name,pts:pts};
+  var wp=[],wn=doc.getElementsByTagName("wpt"),wi;
+  var tx=function(n,t){var e=n.getElementsByTagName(t)[0];return e?e.textContent.trim():""};
+  for(wi=0;wi<wn.length&&wp.length<80;wi++){var wla=parseFloat(wn[wi].getAttribute("lat")),wlo=parseFloat(wn[wi].getAttribute("lon"));if(isNaN(wla)||isNaN(wlo))continue;
+    wp.push({name:tx(wn[wi],"name"),lat:Math.round(wla*1e6)/1e6,lon:Math.round(wlo*1e6)/1e6,desc:tx(wn[wi],"desc")||tx(wn[wi],"cmt")})}
+  return {name:name,pts:pts,wpts:wp};
 }
 
 /* ===== อ่าน GPX ไฟล์ใหญ่แบบสตรีม (ไม่ใช้ DOM จึงรับไฟล์หลายสิบ MB ได้) ===== */
 function gpxStream(file,onProg){
   return new Promise(function(resolve,reject){
     var dec=new TextDecoder("utf-8"),off=0,CH=4*1048576,buf="",
-        S2={trk:{pts:[],d:0,a:0,last:null,base:null,n:0},rte:{pts:[],d:0,a:0,last:null,base:null,n:0}},
-        re=/<(?:\w+:)?(trkpt|rtept)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?\1>)/g,
+        S2={trk:{pts:[],d:0,a:0,last:null,base:null,n:0},rte:{pts:[],d:0,a:0,last:null,base:null,n:0}},W2=[],
+        reNm=/<(?:\w+:)?name>\s*(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?\s*<\/(?:\w+:)?name>/,reDs=/<(?:\w+:)?(?:desc|cmt)>\s*(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?\s*<\/(?:\w+:)?(?:desc|cmt)>/,
+        unesc=function(t){return String(t||"").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,"&").trim()},
+        re=/<(?:\w+:)?(trkpt|rtept|wpt)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?\1>)/g,
         reLat=/\blat\s*=\s*["']([^"']+)["']/,reLon=/\blon\s*=\s*["']([^"']+)["']/,reEle=/<(?:\w+:)?ele>\s*([^<\s]+)/,reTime=/<(?:\w+:)?time>\s*([^<\s]+)/;
     function add(kind,attrs,inner){
       var ml=reLat.exec(attrs),mo=reLon.exec(attrs);if(!ml||!mo)return;var la=parseFloat(ml[1]),lo=parseFloat(mo[1]);if(isNaN(la)||isNaN(lo))return;
@@ -177,14 +185,16 @@ function gpxStream(file,onProg){
       var L=s.pts[s.pts.length-1];
       if(!L||hav(L.la,L.lo,la,lo)>=10||(t!=null&&L.t!=null&&t-L.t>=60000)){s.pts.push({la:la,lo:lo,e:e,t:t,d:s.d,a:s.a,tm:t!=null})}
       s.last={la:la,lo:lo}}
+    function addW(attrs,inner){var ml=reLat.exec(attrs),mo=reLon.exec(attrs);if(!ml||!mo||W2.length>=80)return;var la=parseFloat(ml[1]),lo=parseFloat(mo[1]);if(isNaN(la)||isNaN(lo))return;
+      var mn=inner?reNm.exec(inner):null,md=inner?reDs.exec(inner):null;W2.push({name:unesc(mn&&mn[1]),lat:Math.round(la*1e6)/1e6,lon:Math.round(lo*1e6)/1e6,desc:unesc(md&&md[1])})}
     function eat(final){
       re.lastIndex=0;var m,end=0;
-      while((m=re.exec(buf))!==null){add(m[1]==="trkpt"?"trk":"rte",m[2]||"",m[3]);end=re.lastIndex}
+      while((m=re.exec(buf))!==null){if(m[1]==="wpt")addW(m[2]||"",m[3]);else add(m[1]==="trkpt"?"trk":"rte",m[2]||"",m[3]);end=re.lastIndex}
       buf=buf.slice(end);if(buf.length>400000)buf=buf.slice(-4000)}
     function next(){
       if(off>=file.size){try{buf+=dec.decode();eat(true)}catch(e){}
         var s=S2.trk.n>=2?S2.trk:S2.rte;if(s.n<2){reject(new Error("ไม่พบจุดเส้นทางในไฟล์ (trkpt/rtept)"));return}
-        resolve({pts:s.pts,total:s.d,count:s.n});return}
+        resolve({pts:s.pts,total:s.d,count:s.n,wpts:W2});return}
       var blob=file.slice(off,off+CH);off+=CH;
       var fr=new FileReader();fr.onload=function(){try{buf+=dec.decode(new Uint8Array(fr.result),{stream:true});eat(false)}catch(e){reject(e);return}
         if(onProg)onProg(Math.min(1,off/file.size));setTimeout(next,0)};
@@ -194,7 +204,7 @@ function gpxStreamRoute(res,name){ // -> {name,pts:[[lat,lon,ele]]} เหมื
   var p=res.pts,last=0,pts=p.map(function(q){if(q.e!=null)last=q.e;return [q.la,q.lo,q.e!=null?q.e:last]});
   if(pts.length>6000){var out=[],st=(pts.length-1)/5999;for(var q=0;q<6000;q++)out.push(pts[Math.round(q*st)]);pts=out}
   pts=pts.map(function(q){return [Math.round(q[0]*1e6)/1e6,Math.round(q[1]*1e6)/1e6,Math.round(q[2]*10)/10]});
-  return {name:name,pts:pts}}
+  return {name:name,pts:pts,wpts:res.wpts||[]}}
 function gpxStreamTimed(res,synth){ // -> [[t,lat,lon,null]]
   var p=res.pts,timed=p.filter(function(q){return q.tm}),pts;
   if(timed.length>=2&&timed.length>=p.length*.5){pts=timed.map(function(q){return [q.t,Math.round(q.la*1e5)/1e5,Math.round(q.lo*1e5)/1e5,null]});pts.sort(function(a,b){return a[0]-b[0]})}
@@ -204,6 +214,38 @@ function gpxStreamTimed(res,synth){ // -> [[t,lat,lon,null]]
   if(out.length<2)throw new Error("จุดเวลาไม่พอ");
   if(out.length>4000){var o2=[],st=(out.length-1)/3999;for(var k=0;k<4000;k++)o2.push(out[Math.round(k*st)]);out=o2}
   return out}
+
+/* ===== เลือกช่วงบนกราฟ ===== */
+function rangeStats(ka,kb){
+  var a=Math.min(ka,kb),b=Math.max(ka,kb),st=route.step,se=route.se,i0=clamp(Math.round(a*1000/st),0,route.n),i1=clamp(Math.round(b*1000/st),0,route.n),i;
+  if(i1-i0<2)return null;
+  var gain=0,loss=0,ref=se[i0];
+  for(i=i0+1;i<=i1;i++){var e=se[i];if(e-ref>=3){gain+=e-ref;ref=e}else if(ref-e>=3){loss+=ref-e;ref=e}}
+  var upL=0,upH=0,dnL=0,dnH=0,mu=0,md=0,t=0,pace=dPace(),fat=dFat();
+  route.segs.forEach(function(s){var x0=Math.max(s.a,i0),x1=Math.min(s.b,i1);if(x1-x0<1)return;var dh=se[x1]-se[x0];
+    if(s.up){upL+=(x1-x0)*st;upH+=Math.max(0,dh)}else{dnL+=(x1-x0)*st;dnH+=Math.max(0,-dh)}});
+  for(i=i0+1;i<=i1;i++){var g=route.grade[i];if(g>mu)mu=g;if(g<md)md=g;t+=(st/1000)*pace*60000*dFac(g)*(1+fat/100*(i*st/1000)/10)}
+  var dist=(i1-i0)*st;
+  return {a:i0*st/1000,b:i1*st/1000,dist:dist,gain:gain,loss:loss,net:se[i1]-se[i0],netG:(se[i1]-se[i0])/dist*100,upL:upL,upG:upL?upH/upL*100:0,dnL:dnL,dnG:dnL?dnH/dnL*100:0,mu:mu,md:md,t:t,e0:se[i0],e1:se[i1]}}
+function rgClear(){rg.a=rg.b=null;rg.pend=false;if(window.tccRgUi)window.tccRgUi()}
+function rgText(){
+  if(!route||rg.a==null||rg.b==null)return "";var r=rangeStats(rg.a,rg.b);
+  if(!r)return Math.abs(rg.b-rg.a)>0?"ช่วงสั้นเกินไป":"แตะอีกจุดบนกราฟเพื่อเลือกปลายช่วง";
+  return "กม. "+r.a.toFixed(1)+"–"+r.b.toFixed(1)+" · "+(r.dist/1000).toFixed(1)+" กม. · ไต่ +"+Math.round(r.gain)+" ม. · ลง −"+Math.round(r.loss)+" ม. · ชันสุทธิ "+sgn(r.netG,1)+"%"}
+function renderRange(){
+  var box=$("rgOut");if(!box)return;box.textContent="";
+  var el=function(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+  if(!route||rg.a==null||rg.b==null){box.appendChild(el("p","note",route?"กด “เลือกช่วง” แล้วลากหรือแตะสองจุดบนกราฟ หรือกรอกกม.เริ่ม–จบ":""));return}
+  var r=rangeStats(rg.a,rg.b);
+  if(!r){box.appendChild(el("p","note",rgText()));return}
+  var grid=el("div","dgrid");
+  [["ช่วง","กม. "+r.a.toFixed(1)+" → "+r.b.toFixed(1)],["ระยะ",(r.dist/1000).toFixed(2)+" กม."],
+   ["ไต่สะสม","+"+Math.round(r.gain)+" ม."],["ลงสะสม","−"+Math.round(r.loss)+" ม."],
+   ["ชันสุทธิ",sgn(r.netG,1)+"% ("+(r.net>=0?"+":"−")+Math.abs(Math.round(r.net))+" ม.)"],["ความสูง",Math.round(r.e0)+" → "+Math.round(r.e1)+" ม."],
+   ["ทางขึ้น",(r.upL/1000).toFixed(2)+" กม. · เฉลี่ย "+r.upG.toFixed(1)+"%"],["ทางลง",(r.dnL/1000).toFixed(2)+" กม. · เฉลี่ย −"+r.dnG.toFixed(1)+"%"],
+   ["ชันสุดขึ้น",(r.mu<0.5?"0":sgn(r.mu,0))+"%"],["ชันสุดลง",(r.md>-0.5?"0":sgn(r.md,0))+"%"],["เวลาประมาณ",fmtDur(r.t)+" ชม. (เพซ "+dPace()+")"]
+  ].forEach(function(x){var c=el("div","dcell");c.appendChild(el("div","dl",x[0]));c.appendChild(el("div","dv mono",x[1]));grid.appendChild(c)});
+  box.appendChild(grid)}
 
 /* ===== ความยากของเส้นทาง ===== */
 var DLEV=[["ง่าย","#3aa655",12],["ปานกลาง","#9ab31f",25],["ยาก","#e6a100",45],["ยากมาก","#e8590c",75],["โหด","#c92a2a",1e9]];
@@ -278,7 +320,7 @@ function draw3d(){var gh=false;if(!route){route=getGhost();gh=true}
 function reqDraw(){if(raf)return;raf=requestAnimationFrame(function(){raf=0;if(mode3d)draw3d();else drawMap();if(RPREC)rpRecFrame()})}
 
 /* ================= elevation profile ================= */
-var pv={a:0,b:1};
+var pv={a:0,b:1},rg={on:false,a:null,b:null};
 function drawProfile(cv,tall){
   var s=setup(cv),c=s.c,W=s.w,H=s.h;c.clearRect(0,0,W,H);
   if(!route){c.fillStyle=css("--muted");c.font="14px "+css("--font");c.textAlign="center";c.fillText("ยังไม่มีเส้นทาง",W/2,H/2);return}
@@ -303,6 +345,9 @@ function drawProfile(cv,tall){
     c.fillRect(L+x*bw,top,bw+.6,H-B-top);
   }
   c.globalAlpha=1;
+  if(rg.a!=null&&rg.b!=null&&Math.abs(rg.b-rg.a)>0){var xa=X(Math.min(rg.a,rg.b)*1000),xb=X(Math.max(rg.a,rg.b)*1000);
+    c.fillStyle=css("--accent");c.globalAlpha=.18;c.fillRect(xa,T,xb-xa,H-B-T);c.globalAlpha=1;c.strokeStyle=css("--accent");c.lineWidth=2;
+    c.beginPath();c.moveTo(xa,T);c.lineTo(xa,H-B);c.moveTo(xb,T);c.lineTo(xb,H-B);c.stroke()}
   if(tall){ // เลขทางขึ้น
     c.font="600 10px "+css("--mono");c.textAlign="center";var lastX=-99;
     climbs.forEach(function(s){var pk=s.b,x=X(pk*route.step);if(x-lastX<16)return;lastX=x;
@@ -910,9 +955,20 @@ $("fAll").onclick=function(){hillFilter="all";filterBtns();renderHills()};
   function redraw(){if(!$("p-hill").hidden)drawProfile(c2,true);if(!ov.hidden)drawProfile(c3,true);sbUpd()}
   function setView(a,b){var w=clamp(b-a,0.01,1);a=clamp(a,0,1-w);pv.a=a;pv.b=a+w;redraw()}
   function zoomAt(f,k){var w=clamp(span()*k,0.01,1),rel=(f-pv.a)/span();setView(f-rel*w,f-rel*w+w)}
-  function scrubTxt(){if(!route||scrubKm==null)return;var i=idxAt(scrubKm),t="กม. "+scrubKm.toFixed(2)+" · สูง "+Math.round(route.se[i])+" ม. · ชัน "+sgn(route.grade[i],1)+"%";$("scrub").textContent=t;$("pfInfo").textContent=t}
+  function scrubTxt(){if(!route)return;var t="";
+    if(scrubKm!=null){var i=idxAt(scrubKm);t="กม. "+scrubKm.toFixed(2)+" · สูง "+Math.round(route.se[i])+" ม. · ชัน "+sgn(route.grade[i],1)+"%";$("scrub").textContent=t}
+    var r=rgText();$("pfInfo").textContent=t+(t&&r?"\n":"")+r}
+  function kmAt(cx,cv){var r=cv.getBoundingClientRect();return (pv.a+clamp((cx-r.left-L)/(r.width-L-R),0,1)*span())*route.total/1000}
+  function rgUi(){
+    ["rgOn","pfRg"].forEach(function(id){var b=$(id);if(b)b.setAttribute("aria-pressed",rg.on)});
+    var has=route&&rg.a!=null&&rg.b!=null&&Math.abs(rg.b-rg.a)>0;
+    if(document.activeElement!==$("rgA"))$("rgA").value=has?+Math.min(rg.a,rg.b).toFixed(2):"";
+    if(document.activeElement!==$("rgB"))$("rgB").value=has?+Math.max(rg.a,rg.b).toFixed(2):"";
+    renderRange();scrubTxt();if(route)redraw()}
+  function rgSet(a,b){if(!route)return;var T=route.total/1000;rg.a=clamp(a,0,T);rg.b=clamp(b,0,T);rgUi()}
+  window.tccRgUi=function(){rgUi()};
   function attach(cv,full){
-    var ptr={},pinch=null,drag=null;
+    var ptr={},pinch=null,drag=null,rgSel=false;
     function rect(){return cv.getBoundingClientRect()}
     function fracAt(cx){var r=rect();return pv.a+clamp((cx-r.left-L)/(r.width-L-R),0,1)*span()}
     function scrubAt(cx){if(!route)return;scrubKm=fracAt(cx)*route.total/1000;scrubTxt();redraw()}
@@ -920,7 +976,8 @@ $("fAll").onclick=function(){hillFilter="all";filterBtns();renderHills()};
     cv.addEventListener("wheel",function(e){if(!full&&!e.ctrlKey)return;e.preventDefault();zoomAt(fracAt(e.clientX),e.deltaY<0?.8:1.25)},{passive:false});
     cv.addEventListener("pointerdown",function(e){try{cv.setPointerCapture(e.pointerId)}catch(x){}
       ptr[e.pointerId]={x:e.clientX,y:e.clientY,x0:e.clientX};var p=pts();
-      if(p.length===2){pinch={d:Math.abs(p[0].x-p[1].x)||1,mid:(p[0].x+p[1].x)/2,a:pv.a,b:pv.b};drag=null}
+      if(p.length===2){pinch={d:Math.abs(p[0].x-p[1].x)||1,mid:(p[0].x+p[1].x)/2,a:pv.a,b:pv.b};drag=null;rgSel=false}
+      else if(rg.on&&route){var kk=kmAt(e.clientX,cv);if(rg.pend){rgSet(rg.a,kk);rg.pend=false;rgSel=false}else{rgSel=true;rgSet(kk,kk)}}
       else if(span()<0.999){drag={x:e.clientX,a:pv.a,moved:false}}
       else scrubAt(e.clientX)});
     cv.addEventListener("pointermove",function(e){
@@ -928,9 +985,11 @@ $("fAll").onclick=function(){hillFilter="all";filterBtns();renderHills()};
       ptr[e.pointerId].x=e.clientX;var p=pts(),r=rect(),pw=r.width-L-R;
       if(pinch&&p.length>=2){var d=Math.abs(p[0].x-p[1].x)||1,mid=(p[0].x+p[1].x)/2,w0=pinch.b-pinch.a,w=clamp(w0*pinch.d/d,0.01,1),
         f0=pinch.a+clamp((pinch.mid-r.left-L)/pw,0,1)*w0,rel=clamp((mid-r.left-L)/pw,0,1);setView(f0-rel*w,f0-rel*w+w)}
+      else if(rgSel){rgSet(rg.a,kmAt(e.clientX,cv))}
       else if(drag){if(Math.abs(e.clientX-drag.x)>5)drag.moved=true;if(drag.moved){var w2=span(),a=drag.a-(e.clientX-drag.x)/pw*w2;setView(a,a+w2)}}
       else scrubAt(e.clientX)});
     function up(e){var q=ptr[e.pointerId];delete ptr[e.pointerId];if(pts().length<2)pinch=null;
+      if(rgSel){rgSel=false;if(Math.abs(rg.b-rg.a)<0.05){rg.b=rg.a;rg.pend=true;rgUi()}}
       if(drag&&!drag.moved&&q)scrubAt(q.x);drag=null}
     cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",up);
   }
@@ -942,6 +1001,10 @@ $("fAll").onclick=function(){hillFilter="all";filterBtns();renderHills()};
     sb.addEventListener("pointermove",function(e){if(!d)return;var r=sb.getBoundingClientRect(),w=span(),a=d.a+(e.clientX-d.x)/r.width;setView(a,a+w)});
     var up=function(){d=null};sb.addEventListener("pointerup",up);sb.addEventListener("pointercancel",up)}
   wireSb("sb2");wireSb("sb3");
+  function rgToggle(){rg.on=!rg.on;rg.pend=false;rgUi()}
+  $("rgOn").onclick=rgToggle;$("pfRg").onclick=rgToggle;$("rgClr").onclick=rgClear;
+  function rgIn(){var a=parseFloat($("rgA").value),b=parseFloat($("rgB").value);if(isFinite(a)&&isFinite(b)){rg.pend=false;rgSet(a,b)}}
+  $("rgA").oninput=rgIn;$("rgB").oninput=rgIn;
   function mid(){return (pv.a+pv.b)/2}
   $("z2In").onclick=$("pfIn").onclick=function(){zoomAt(mid(),.5)};
   $("z2Out").onclick=$("pfOut").onclick=function(){zoomAt(mid(),2)};
@@ -1057,15 +1120,34 @@ function onPos(){var km=runnerKm();checkAlerts(km);hillLine(km);if(follow)center
 function setRoute(r,persist){
   if(!r){route=null;selSeg=null;scrubKm=null;lastKm=null;pv.a=0;pv.b=1;buildEvents();$("simKm").max=1;
     $("gTotal").textContent="-";$("gGain").textContent="-";$("gMax").textContent="-";
-    renderHills();renderDiff();updateTileEstimate();hillLine(runnerKm());drawAll();tick();return}
+    renderHills();renderDiff();updateTileEstimate();hillLine(runnerKm());rgClear();wptUI();drawAll();tick();return}
   route=r;selSeg=null;scrubKm=null;lastKm=null;pv.a=0;pv.b=1;buildEvents();
   var km=Math.floor(r.total/100)/10;$("simKm").max=Math.max(km,1);
   if(simKm>km){simKm=0;$("simKm").value=0;$("simKmV").textContent="0.0"}
   $("gTotal").textContent=(r.total/1000).toFixed(1)+" กม.";$("gGain").textContent=Math.round(r.gain)+" ม.";$("gMax").textContent=Math.round(r.max)+" ม.";
-  if(persist){var ok=LS.set("tcc.route",JSON.stringify({name:r.name,pts:r.pts}));
+  if(persist){var ok=LS.set("tcc.route",JSON.stringify({name:r.name,pts:r.pts,wpts:r.wpts||[]}));
     $("gpxMsg").className="msg";$("gpxMsg").textContent=(r.name?r.name+" · ":"")+(r.total/1000).toFixed(1)+" กม. "+(ok?"บันทึกไว้ใช้ออฟไลน์แล้ว":"โหลดแล้ว แต่บันทึกไว้ในเครื่องไม่ได้")}
-  fitRoute();renderHills();renderDiff();updateTileEstimate();hillLine(runnerKm());drawAll();tick();
+  fitRoute();renderHills();renderDiff();updateTileEstimate();hillLine(runnerKm());rgClear();wptUI();drawAll();tick();
 }
+/* ===== waypoint ในไฟล์ GPX -> CP ===== */
+function wptCps(){
+  var W=route&&route.wpts||[],out=[],skipped=0,est=0,D=null;
+  try{D=diffCalc(route,dPace(),dFat())}catch(e){}
+  W.forEach(function(w){var q=nearestIn(w.lat,w.lon,0,route.n);if(q.off>1000){skipped++;return}
+    var m=/(\d{1,2}):(\d{2})/.exec((w.desc||"")+" "+(w.name||"")),tm;
+    if(m&&+m[1]<24&&+m[2]<60)tm=pad(+m[1])+":"+m[2];
+    else{est++;var t=D?(toMin(planStart)*60000+D.tc[q.i])/60000:720,mm=Math.ceil(t/5)*5;mm=((mm%1440)+1440)%1440;tm=pad(Math.floor(mm/60))+":"+pad(mm%60)}
+    out.push({name:(w.name||"จุด").slice(0,24),km:Math.round(q.km*10)/10,time:tm})});
+  out.sort(function(a,b){return a.km-b.km});
+  return {cps:out,skipped:skipped,est:est}}
+function wptUI(){
+  var row=$("wptRow");if(!row)return;var n=route&&route.wpts?route.wpts.length:0;row.hidden=!n;
+  if(n)$("wptBtn").textContent="ใช้ waypoint ในไฟล์เป็น CP ("+n+" จุด)"}
+$("wptBtn").onclick=function(){
+  if(!route||!route.wpts||!route.wpts.length)return;var r=wptCps(),msg=$("gpxMsg");
+  if(!r.cps.length){msg.className="msg err";msg.textContent="waypoint อยู่ห่างเส้นทางเกิน 1 กม. ทั้งหมด จึงไม่ได้นำมาใช้";return}
+  cps=r.cps;save();renderCps();drawAll();tick();
+  msg.className="msg";msg.textContent="ตั้ง CP จาก waypoint "+r.cps.length+" จุดแล้ว"+(r.est?" · "+r.est+" จุดไม่มีเวลาในไฟล์ ใช้เวลาโดยประมาณจากเพซ ไปแก้ในแท็บ Cutoff":"")+(r.skipped?" · ข้าม "+r.skipped+" จุดที่อยู่ห่างเส้นทางเกิน 1 กม.":"")};
 $("file").addEventListener("change",function(e){
   var f=e.target.files&&e.target.files[0];if(!f)return;
   var msg=$("gpxMsg");msg.className="msg";msg.textContent="กำลังอ่าน...";

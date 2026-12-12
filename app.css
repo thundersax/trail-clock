@@ -195,3 +195,7 @@ details.panel summary{cursor:pointer;font-weight:600}
 .dbar{display:grid;grid-template-columns:78px 1fr 52px;gap:8px;align-items:center;font-size:12px;margin:3px 0}.dtr{height:8px;background:var(--line);border-radius:4px;overflow:hidden;display:block}.dtr i{display:block;height:100%}
 .dtb{width:100%;border-collapse:collapse;font-size:12px}.dtb th,.dtb td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}
 .diffcard{overflow-x:auto}.dtb{table-layout:auto;min-width:0}.dtb th,.dtb td{padding:4px 3px;white-space:nowrap}
+
+.top h1 .ver{font-size:11px;font-weight:600;color:var(--muted);margin-left:4px;font-family:var(--mono);vertical-align:middle}
+.rgbar{align-items:center;flex-wrap:wrap;gap:6px}.rgbar .dl{display:flex;align-items:center;gap:4px;font-size:13px}
+.rgout{margin:6px 0}.pfinfo{white-space:pre-line}

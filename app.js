@@ -12,7 +12,7 @@ var DEF_ATTR="© OpenStreetMap contributors";
 
 /* ================= state ================= */
 var route=null;
-var APP_VER="v29";
+var APP_VER="v30";
 var cps=[
   {name:"CP1",km:21,time:"08:30"},
   {name:"CP2",km:33.2,time:"12:00"},
@@ -356,7 +356,8 @@ function drawProfile(cv,tall){
   // Cutoff
   c.font="11px "+css("--mono");c.setLineDash([3,3]);c.lineWidth=1;c.strokeStyle=css("--ink");c.fillStyle=css("--ink");c.textAlign="center";
   cps.forEach(function(cp){var x=X(Math.min(cp.km*1000,tot));c.beginPath();c.moveTo(x,T);c.lineTo(x,H-B);c.stroke();
-    if(!tall)c.fillText(cp.name,clamp(x,22,W-22),T-4)});
+    if(!tall)c.fillText(cp.name,clamp(x,22,W-22),T-4);
+    else{c.save();c.translate(x-4,H-B-6);c.rotate(-Math.PI/2);c.textAlign="left";c.fillStyle=css("--bad");c.font="600 10px "+css("--mono");c.fillText(cp.name+" · CUT "+cp.time,0,0);c.restore()}});
   c.setLineDash([]);
   // ตำแหน่งเรา
   var rk=clamp(runnerKm()*1000,0,tot),rx=X(rk),ri=idxAt(runnerKm());
@@ -1064,6 +1065,7 @@ function hillLine(km){
 
 /* ================= cutoff table + tick ================= */
 function renderCps(){
+  if($("p-plan")&&!$("p-plan").hidden)setTimeout(renderPlan,0);
   var tb=$("cpBody");tb.innerHTML="";
   cps.forEach(function(cp,i){
     var tr=document.createElement("tr");tr.id="cp"+i;
@@ -1131,23 +1133,21 @@ function setRoute(r,persist){
 }
 /* ===== waypoint ในไฟล์ GPX -> CP ===== */
 function wptCps(){
-  var W=route&&route.wpts||[],out=[],skipped=0,est=0,D=null;
-  try{D=diffCalc(route,dPace(),dFat())}catch(e){}
+  var W=route&&route.wpts||[],out=[],xs=[],skipped=0;
   W.forEach(function(w){var q=nearestIn(w.lat,w.lon,0,route.n);if(q.off>1000){skipped++;return}
-    var m=/(\d{1,2}):(\d{2})/.exec((w.desc||"")+" "+(w.name||"")),tm;
-    if(m&&+m[1]<24&&+m[2]<60)tm=pad(+m[1])+":"+m[2];
-    else{est++;var t=D?(toMin(planStart)*60000+D.tc[q.i])/60000:720,mm=Math.ceil(t/5)*5;mm=((mm%1440)+1440)%1440;tm=pad(Math.floor(mm/60))+":"+pad(mm%60)}
-    out.push({name:(w.name||"จุด").slice(0,24),km:Math.round(q.km*10)/10,time:tm})});
-  out.sort(function(a,b){return a.km-b.km});
-  return {cps:out,skipped:skipped,est:est}}
+    var m=/(\d{1,2}):(\d{2})/.exec((w.desc||"")+" "+(w.name||""));
+    var nm=(w.name||"จุด").slice(0,28),km=Math.round(q.km*10)/10;
+    if(m&&+m[1]<24&&+m[2]<60)out.push({name:nm,km:km,time:pad(+m[1])+":"+m[2]});else xs.push({name:nm,km:km})});
+  out.sort(function(a,b){return a.km-b.km});xs.sort(function(a,b){return a.km-b.km});
+  return {cps:out,xs:xs,skipped:skipped}}
 function wptUI(){
   var row=$("wptRow");if(!row)return;var n=route&&route.wpts?route.wpts.length:0;row.hidden=!n;
   if(n)$("wptBtn").textContent="ใช้ waypoint ในไฟล์เป็น CP ("+n+" จุด)"}
 $("wptBtn").onclick=function(){
   if(!route||!route.wpts||!route.wpts.length)return;var r=wptCps(),msg=$("gpxMsg");
-  if(!r.cps.length){msg.className="msg err";msg.textContent="waypoint อยู่ห่างเส้นทางเกิน 1 กม. ทั้งหมด จึงไม่ได้นำมาใช้";return}
-  cps=r.cps;save();renderCps();drawAll();tick();
-  msg.className="msg";msg.textContent="ตั้ง CP จาก waypoint "+r.cps.length+" จุดแล้ว"+(r.est?" · "+r.est+" จุดไม่มีเวลาในไฟล์ ใช้เวลาโดยประมาณจากเพซ ไปแก้ในแท็บ Cutoff":"")+(r.skipped?" · ข้าม "+r.skipped+" จุดที่อยู่ห่างเส้นทางเกิน 1 กม.":"")};
+  if(!r.cps.length&&!r.xs.length){msg.className="msg err";msg.textContent="waypoint อยู่ห่างเส้นทางเกิน 1 กม. ทั้งหมด จึงไม่ได้นำมาใช้";return}
+  if(r.cps.length)cps=r.cps;S.xst=r.xs;save();renderCps();drawAll();tick();
+  msg.className="msg";msg.textContent="นำ waypoint มาใช้แล้ว: "+r.cps.length+" จุดมีเวลาปิดจุด (เป็น CP) · "+r.xs.length+" จุดไม่มีเวลา (เป็นจุดบริการในแท็บแผน ตั้งเวลาปิดจุดภายหลังได้)"+(r.skipped?" · ข้าม "+r.skipped+" จุดที่ห่างเส้นทางเกิน 1 กม.":"")};
 $("file").addEventListener("change",function(e){
   var f=e.target.files&&e.target.files[0];if(!f)return;
   var msg=$("gpxMsg");msg.className="msg";msg.textContent="กำลังอ่าน...";
@@ -2168,11 +2168,215 @@ $("fbRules").value=GRULES;
 $("fbCopy").onclick=function(){copyText(GRULES,$("fbCopy"),"คัดลอกกฎ (rules)")};
 setInterval(function(){if(grp.on&&!$("p-grp").hidden)renderGroup()},1000);
 
+/* ================= แผนการวิ่ง (Race plan) ================= */
+var PL={sel:-1,calc:null,wxStn:0};
+function pEl(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function pg(k,d){return S[k]==null||S[k]===""?d:S[k]}
+function fmtHM(min){min=Math.round(min);var neg=min<0;min=Math.abs(min);return (neg?"−":"")+Math.floor(min/60)+":"+pad(min%60)}
+function parseHM(s){var m=/^\s*(\d{1,3})[:.](\d{1,2})\s*$/.exec(s||"");return m?(+m[1])*60+(+m[2]):null}
+function clkOf(min){var t=toMin(planStart)+Math.round(min),d=Math.floor(t/1440),h=((t%1440)+1440)%1440;return {s:pad(Math.floor(h/60))+":"+pad(h%60),d:d,h:Math.floor(h/60)}}
+function clkTxt(min){var c=clkOf(min);return c.s+(c.d>0?" +"+c.d:"")}
+function shortName(n){var m=/^([A-Za-z]+\d*(?:_[A-Za-z]*\d+)?)\b/.exec(n||"");return m?m[1]:String(n||"").slice(0,8)}
+function gainCol(v){return v>=900?"var(--bad)":v>=600?"#e8761a":v>=300?"var(--warn)":""}
+function planCalc(){
+  if(!route)return null;
+  var tot=route.total/1000,P=[],prev=0,i;
+  cps.slice().sort(function(a,b){return a.km-b.km}).forEach(function(c){var k=clamp(c.km,0,tot);if(k<0.05)return;P.push({name:c.name,km:k,cut:offsetMs(c)/60000,cp:c})});
+  P.forEach(function(p){while(p.cut<prev)p.cut+=1440;prev=p.cut});
+  (S.xst||[]).forEach(function(x,xi){var k=clamp(x.km,0,tot);if(k>=0.05)P.push({name:x.name,km:k,cut:null,xi:xi})});
+  P.sort(function(a,b){return a.km-b.km});
+  var L=[{name:"Start",km:0,cut:null,start:true}].concat(P);
+  if(L[L.length-1].km<tot-0.2)L.push({name:"Finish",km:tot,cut:null,fin:true});
+  else L[L.length-1].fin=true;
+  var man=S.pman||{},sec=[],sumW=0;
+  for(i=1;i<L.length;i++){var a=L[i-1].km,b=L[i].km,r=rangeStats(a,b);
+    if(!r)r={a:a,b:b,dist:Math.max(10,(b-a)*1000),gain:0,loss:0,net:0,netG:0,upL:0,upG:0,dnL:0,dnG:0,mu:0,md:0,t:Math.max(1000,(b-a)*dPace()*60000),e0:0,e1:0};
+    var key=L[i].name+"@"+L[i].km.toFixed(1);
+    sec.push({i:i,from:L[i-1],to:L[i],r:r,w:Math.max(r.t,1),key:key,manual:man[key]!=null,mt:+man[key]})}
+  var stop=+pg("pstop",3),nInter=Math.max(0,L.length-2),wsum=0;sec.forEach(function(s){wsum+=s.w});
+  var tgt=parseHM(S.ptarget),auto=tgt==null;if(auto)tgt=wsum/60000+stop*nInter;
+  var fixed=0,fw=0;sec.forEach(function(s){if(s.manual)fixed+=s.mt;else fw+=s.w});
+  var rem=tgt-stop*nInter-fixed,acc=0,wt=+pg("pw",60)+(+pg("pbag",5)),kh=+pg("pkcal",250),mh=+pg("pml",500);
+  sec.forEach(function(s){s.min=s.manual?s.mt:(fw?Math.max(0,rem)*s.w/fw:0);acc+=s.min;s.race=acc+stop*(s.i-1);
+    s.margin=s.to.cut!=null?s.to.cut-s.race:null;var km=s.r.dist/1000;s.keff=km+s.r.gain/100;
+    var hrs=(s.min+(s.i<L.length-1?stop:0))/60;s.eat=Math.round(kh*hrs);s.water=Math.round(mh*hrs/50)*50;s.burn=Math.round(wt*s.keff);
+    s.pace=km>0?s.min/km:0});
+  return {L:L,sec:sec,target:tgt,auto:auto,stop:stop,over:rem<0,tot:tot}}
+function pTimeStr(min){var m=Math.floor(min),s=Math.round((min-m)*60);return Math.floor(m/60)+":"+pad(m%60)}
+function paceStr(p){if(!p)return "-";var m=Math.floor(p),s=Math.round((p-m)*60);if(s===60){m++;s=0}return m+":"+pad(s)}
+function renderPlan(){
+  var box=$("planBody");if(!box)return;box.textContent="";
+  if(!route){box.appendChild(pEl("p","note","โหลดเส้นทาง GPX ก่อน (แท็บตั้งค่า) แล้วค่อยวางแผน"));PL.calc=null;return}
+  var C=planCalc();PL.calc=C;
+  $("plTarget").placeholder=fmtHM(C.target);
+  if(document.activeElement!==$("plTarget"))$("plTarget").value=S.ptarget||"";
+  var sum=$("plSum");sum.textContent="";
+  var tot=C.sec.reduce(function(a,s){return {d:a.d+s.r.dist,g:a.g+s.r.gain,l:a.l+s.r.loss,k:a.k+s.keff,b:a.b+s.burn,e:a.e+s.eat,w:a.w+s.water}},{d:0,g:0,l:0,k:0,b:0,e:0,w:0});
+  [["เวลารวมเป้า",fmtHM(C.target)+(C.auto?" (ประมาณ)":"")],["เพซเฉลี่ย",paceStr(C.target/(C.tot||1))+" /กม."],["ระยะ / ไต่",C.tot.toFixed(1)+" กม. / +"+Math.round(tot.g)+" ม."],["Km-effort",tot.k.toFixed(0)],
+   ["ออกตัว → เข้าเส้นชัย",clkOf(0).s+" → "+clkTxt(C.target)],["พลังงานที่ใช้ (ประมาณ)",Math.round(tot.b).toLocaleString()+" kcal"]]
+   .forEach(function(x){var c=pEl("div","dcell");c.appendChild(pEl("div","dl",x[0]));c.appendChild(pEl("div","dv mono",x[1]));sum.appendChild(c)});
+  if(C.over)box.appendChild(pEl("p","msg err","เวลาที่แก้เองรวมกันเกินเวลาเป้า ช่วงอื่นจึงถูกบีบเหลือ 0 ลองลดเวลาที่แก้เอง หรือเพิ่มเวลาเป้า"));
+  // chart
+  drawPlanChart();
+  // table
+  var wrap=pEl("div","tbl plt"),tb=pEl("table"),hd=pEl("tr");
+  ["จุด","กม.","สะสม","KmE","ปิดจุด","ไต่","ลง","เพซ","เวลา","เวลารวม","นาฬิกา","เผื่อ","กิน kcal","น้ำ ml","แก้เอง",""].forEach(function(h){hd.appendChild(pEl("th",null,h))});
+  var th=pEl("thead");th.appendChild(hd);tb.appendChild(th);var bd=pEl("tbody");
+  var r0=pEl("tr","pl-start");[C.L[0].name,"0","0","","","","","","","0:00",clkOf(0).s,"","","","",""].forEach(function(x,j){r0.appendChild(pEl("td",j?"mono":"pl-name",x))});bd.appendChild(r0);
+  C.sec.forEach(function(s,ix){
+    var tr=pEl("tr",ix===PL.sel?"sel":""),to=s.to,mg=s.margin;
+    var cells=[to.name,(s.r.dist/1000).toFixed(1),to.km.toFixed(1),s.keff.toFixed(0),to.cut!=null?fmtHM(to.cut):"",Math.round(s.r.gain),Math.round(s.r.loss),paceStr(s.pace),null,fmtHM(s.race),clkTxt(s.race),mg!=null?(mg<0?"−":"+")+fmtHM(Math.abs(mg)):"",s.eat,s.water,null,null];
+    cells.forEach(function(x,j){var td=pEl("td",j?"mono":"pl-name",x==null?"":x);
+      if(j===5&&gainCol(s.r.gain))td.style.color=gainCol(s.r.gain);if(j===6&&gainCol(s.r.loss))td.style.color=gainCol(s.r.loss);
+      if(j===11&&mg!=null){td.className+=mg<0?" bad":mg<30?" warn":" ok"}
+      if(j===8){if(s.manual){var inp=pEl("input","pin");inp.type="text";inp.inputMode="numeric";inp.value=fmtHM(s.mt);inp.onchange=function(){var v=parseHM(inp.value);if(v==null)return;S.pman=S.pman||{};S.pman[s.key]=v;save();renderPlan()};inp.onclick=function(e){e.stopPropagation()};td.appendChild(inp)}else td.textContent=fmtHM(s.min)}
+      if(j===14){var cb=pEl("input");cb.type="checkbox";cb.checked=s.manual;cb.setAttribute("aria-label","แก้เวลาเอง");cb.onclick=function(e){e.stopPropagation()};cb.onchange=function(){S.pman=S.pman||{};if(cb.checked)S.pman[s.key]=Math.round(s.min);else delete S.pman[s.key];save();renderPlan()};td.appendChild(cb)}
+      if(j===15&&to.xi!=null){var b1=pEl("button","btn mini","ปิดจุด");b1.onclick=function(e){e.stopPropagation();planSetCut(to.xi)};td.appendChild(b1);var b2=pEl("button","btn mini","✕");b2.setAttribute("aria-label","ลบจุด");b2.onclick=function(e){e.stopPropagation();S.xst.splice(to.xi,1);save();renderPlan()};td.appendChild(b2)}
+      tr.appendChild(td)});
+    tr.onclick=function(){PL.sel=PL.sel===ix?-1:ix;renderPlan()};bd.appendChild(tr)});
+  tb.appendChild(bd);wrap.appendChild(tb);box.appendChild(wrap);
+  box.appendChild(pEl("p","note","เวลาแต่ละช่วงแบ่งตามความยาก (ระยะ ความชัน ความล้า) ให้รวมเท่าเวลาเป้า · แตะแถวเพื่อดูรายละเอียดช่วงนั้น · ติ๊ก “แก้เอง” เพื่อกำหนดเวลาช่วงนั้นเอง ช่วงอื่นจะปรับตาม · KmE = กม. + ไต่ ÷ 100 · พลังงาน/น้ำเป็นค่าที่ควรกินตามอัตราต่อชั่วโมงที่ตั้ง"));
+  // terrain card
+  var tc=$("plTerr");tc.textContent="";
+  if(PL.sel>=0&&C.sec[PL.sel]){var s=C.sec[PL.sel],r=s.r,c0=clkOf(s.race-s.min),c1=clkOf(s.race),night=function(h){return h<6||h>=18};
+    tc.appendChild(pEl("h3","dh",s.from.name+" ➡ "+s.to.name+" · "+(r.dist/1000).toFixed(2)+" กม."));
+    var g=pEl("div","dgrid");
+    [["ไต่ / ลง","+"+Math.round(r.gain)+" / −"+Math.round(r.loss)+" ม."],["ชันสุทธิ",sgn(r.netG,1)+"%"],["ทางขึ้น",(r.upL/1000).toFixed(1)+" กม. เฉลี่ย "+r.upG.toFixed(1)+"%"],["ทางลง",(r.dnL/1000).toFixed(1)+" กม. เฉลี่ย −"+r.dnG.toFixed(1)+"%"],
+     ["ชันสุดขึ้น / ลง",(r.mu<0.5?"0":sgn(r.mu,0))+"% / "+(r.md>-0.5?"0":sgn(r.md,0))+"%"],["Km-effort",s.keff.toFixed(1)],
+     ["ช่วงเวลา",c0.s+" → "+c1.s+(night(c0.h)||night(c1.h)?" 🌙":" ☀️")],["เวลา / เพซ",fmtHM(s.min)+" ชม. · "+paceStr(s.pace)+" /กม."],
+     ["กินช่วงนี้",s.eat+" kcal · น้ำ "+s.water+" มล."],["พลังงานที่ใช้",s.burn+" kcal"]]
+     .forEach(function(x){var c=pEl("div","dcell");c.appendChild(pEl("div","dl",x[0]));c.appendChild(pEl("div","dv mono",x[1]));g.appendChild(c)});
+    tc.appendChild(g)}
+  // weather station list
+  var ws=$("plWxSel");if(ws){var cur=ws.value;ws.textContent="";C.L.forEach(function(p,i){var o=pEl("option",null,p.name+" ("+p.km.toFixed(1)+" กม.)");o.value=i;ws.appendChild(o)});ws.value=cur&&C.L[cur]?cur:0}
+  planWeather()}
+function planSetCut(xi){var x=S.xst[xi];if(!x)return;var v=prompt("เวลาปิดจุด "+x.name+" (เวลานาฬิกา เช่น 22:00)","");if(v==null)return;
+  var m=/^\s*(\d{1,2})[:.](\d{2})\s*$/.exec(v);if(!m||+m[1]>23||+m[2]>59){alert("รูปแบบเวลาไม่ถูกต้อง เช่น 22:00");return}
+  cps.push({name:x.name,km:Math.round(x.km*10)/10,time:pad(+m[1])+":"+m[2]});cps.sort(function(a,b){return a.km-b.km});S.xst.splice(xi,1);save();renderCps();renderPlan();drawAll();tick()}
+function drawPlanChart(){
+  var cv=$("planChart"),C=PL.calc;if(!cv||!C||!route)return;var wrap=cv.parentNode,W=Math.max(wrap.clientWidth,C.L.length*58+60);
+  cv.style.width=W+"px";var s=setup(cv),c=s.c,H=s.h;W=s.w;c.clearRect(0,0,W,H);
+  var Lm=44,Rm=16,T=24,B=104,pw=W-Lm-Rm,tot=route.total,mn=1e9,mx=-1e9,i;
+  for(i=0;i<=route.n;i++){var e=route.se[i];if(e<mn)mn=e;if(e>mx)mx=e}
+  mn=Math.floor(mn/100)*100;mx=Math.ceil(mx/100)*100;if(mx<=mn)mx=mn+100;
+  var X=function(m){return Lm+m/tot*pw},Y=function(e){return T+(1-(e-mn)/(mx-mn))*(H-T-B)},ink=css("--ink"),mut=css("--muted"),acc=css("--accent"),bad=css("--bad"),ok=css("--ok");
+  c.fillStyle="rgba(110,180,220,.10)";c.fillRect(Lm,T,pw,H-T-B);
+  c.font="11px "+css("--mono");c.textAlign="right";c.fillStyle=mut;c.strokeStyle=css("--line");c.lineWidth=1;
+  for(var k=0;k<=4;k++){var ev=mn+(mx-mn)*k/4,yy=Y(ev);c.beginPath();c.moveTo(Lm,yy+.5);c.lineTo(W-Rm,yy+.5);c.stroke();c.fillText(Math.round(ev),Lm-5,yy+4)}
+  // selected band
+  if(PL.sel>=0&&C.sec[PL.sel]){var sb=C.sec[PL.sel];c.fillStyle=acc;c.globalAlpha=.14;c.fillRect(X(sb.from.km*1000),T,X(sb.to.km*1000)-X(sb.from.km*1000),H-T-B);c.globalAlpha=1}
+  // elevation area (สีตามความชัน)
+  var cols=Math.floor(pw),bw=pw/cols;
+  for(var x=0;x<cols;x++){var idx=clamp(Math.round(x/cols*route.n),0,route.n),top=Y(route.se[idx]);c.globalAlpha=.55;c.fillStyle=gc(route.grade[idx]);c.fillRect(Lm+x*bw,top,bw+.6,H-B-top)}
+  c.globalAlpha=1;c.beginPath();for(i=0;i<=route.n;i+=2){var px=X(i*route.step),py=Y(route.se[i]);if(i===0)c.moveTo(px,py);else c.lineTo(px,py)}c.strokeStyle=ink;c.lineWidth=1.6;c.lineJoin="round";c.stroke();
+  // stations
+  var lastX=-99,row=0;
+  C.L.forEach(function(p,ix){var x=X(p.km*1000);
+    c.setLineDash([4,4]);c.strokeStyle=acc;c.lineWidth=1.3;c.beginPath();c.moveTo(x,T);c.lineTo(x,H-B);c.stroke();c.setLineDash([]);
+    row=(x-lastX<50)?(row+1)%3:0;lastX=x;var y0=H-B+16+row*0;
+    c.textAlign="center";c.fillStyle=ink;c.font="600 11px "+css("--font");c.fillText(shortName(p.name),x,H-B+15+row*0);
+    c.fillStyle=mut;c.font="10px "+css("--mono");c.fillText(+p.km.toFixed(1)+"km",x,H-B+27);
+    var sc=ix>0?C.sec[ix-1]:null,race=sc?sc.race:0;c.fillStyle=mut;c.fillText(clkOf(race).s,x,H-B+39);
+    if(p.cut!=null){c.save();c.translate(x-4,H-B-6);c.rotate(-Math.PI/2);c.textAlign="left";c.fillStyle=bad;c.font="600 10px "+css("--mono");c.fillText("CUT "+clkTxt(p.cut),0,0);c.restore()}
+  });
+  // CAL / Water rows
+  c.textAlign="right";c.font="600 10px "+css("--font");c.fillStyle=acc;c.fillText("กิน kcal",Lm-4,H-B+66);c.fillStyle=css("--gps");c.fillText("น้ำ ml",Lm-4,H-B+86);
+  c.textAlign="center";c.font="11px "+css("--mono");
+  C.sec.forEach(function(sc){var mid=X((sc.from.km+sc.to.km)/2*1000);c.fillStyle=acc;c.fillText(sc.eat,mid,H-B+66);c.fillStyle=css("--gps");c.fillText(sc.water,mid,H-B+86)});
+  // ตำแหน่งเรา
+  var rk=runnerKm()*1000;if(rk>0&&rk<=tot){var rx=X(rk);c.strokeStyle=ink;c.lineWidth=2;c.beginPath();c.moveTo(rx,T);c.lineTo(rx,H-B);c.stroke()}
+}
+/* ---- พยากรณ์อากาศ (Open-Meteo) ---- */
+var WX={cache:{}};
+function wxIcon(c){return c===0?"☀️":c<=2?"🌤️":c===3?"☁️":c<=48?"🌫️":c<=57?"🌦️":c<=67?"🌧️":c<=77?"❄️":c<=82?"🌧️":c>=95?"⛈️":"🌦️"}
+function wxCol(t){return t>=38?"#e5483a":t>=32?"#ee9a2e":t>=27?"#f2e24a":""}
+function raceDate(){if(S.pdate)return S.pdate;var d=new Date(nowMs()),y=d.getFullYear(),m=d.getMonth()+1,dd=d.getDate();
+  var nm=d.getHours()*60+d.getMinutes();if(toMin(planStart)<nm){var n=new Date(y,m-1,dd+1);y=n.getFullYear();m=n.getMonth()+1;dd=n.getDate()}
+  return y+"-"+pad(m)+"-"+pad(dd)}
+function planWeather(){
+  var out=$("plWx");if(!out)return;var C=PL.calc;if(!C)return;var ix=clamp(+($("plWxSel").value||0),0,C.L.length-1),p=C.L[ix],q=Math.round(p.km*1000/route.step),lat=route.lat[clamp(q,0,route.n)],lon=route.lon[clamp(q,0,route.n)];
+  var key=lat.toFixed(2)+","+lon.toFixed(2),ent=WX.cache[key];
+  var show=function(d){out.textContent="";var rd=raceDate();
+    var mk=function(h,cells){var tr=pEl("tr");tr.appendChild(pEl("th",null,h));cells.forEach(function(x){var td=pEl("td","mono");if(x&&x.t!=null){td.textContent=x.t;if(x.bg){td.style.background=x.bg;td.style.color="#222"}}else td.textContent=x;tr.appendChild(td)});return tr};
+    var t1=pEl("table","wx"),days=[],i;var di=d.daily.time.indexOf(rd);if(di<0)di=0;
+    for(i=di;i<Math.min(di+5,d.daily.time.length);i++)days.push(i);
+    t1.appendChild(mk("วัน",days.map(function(i){var dt=new Date(d.daily.time[i]+"T00:00:00Z");return ["อา","จ","อ","พ","พฤ","ศ","ส"][dt.getUTCDay()]+" "+dt.getUTCDate()})));
+    t1.appendChild(mk("",days.map(function(i){return wxIcon(d.daily.weather_code[i])})));
+    t1.appendChild(mk("ต่ำสุด",days.map(function(i){return d.daily.temperature_2m_min[i].toFixed(1)+"°"})));
+    t1.appendChild(mk("สูงสุด",days.map(function(i){return d.daily.temperature_2m_max[i].toFixed(1)+"°"})));
+    t1.appendChild(mk("ฝน %",days.map(function(i){return (d.daily.precipitation_probability_max[i]||0)+"%"})));
+    out.appendChild(t1);
+    // รายชั่วโมง เริ่มที่เวลาที่คาดว่าจะถึงจุดนี้
+    var race=ix>0?C.sec[ix-1].race:0,y=+rd.slice(0,4),mo=+rd.slice(5,7),dd=+rd.slice(8,10),base=Date.UTC(y,mo-1,dd,0,0)+(toMin(planStart)+Math.round(race))*60000;
+    var hs=[],k0=-1;for(i=0;i<d.hourly.time.length;i++){if(d.hourly.time[i].slice(0,13)===new Date(base).toISOString().slice(0,13)){k0=i;break}}
+    if(k0>=0){for(i=k0;i<Math.min(k0+8,d.hourly.time.length);i++)hs.push(i);
+      out.appendChild(pEl("p","note","พยากรณ์รายชั่วโมง ณ "+p.name+" เริ่มเวลาที่คาดว่าจะถึง ("+clkTxt(race)+")"));
+      var t2=pEl("table","wx");
+      t2.appendChild(mk("เวลา",hs.map(function(i){return d.hourly.time[i].slice(11,16)})));
+      t2.appendChild(mk("",hs.map(function(i){return wxIcon(d.hourly.weather_code[i])})));
+      t2.appendChild(mk("อุณหภูมิ",hs.map(function(i){return d.hourly.temperature_2m[i].toFixed(1)+"°"})));
+      t2.appendChild(mk("รู้สึกเหมือน",hs.map(function(i){var f=d.hourly.apparent_temperature[i];return {t:f.toFixed(1)+"°",bg:wxCol(f)}})));
+      t2.appendChild(mk("ฝน %",hs.map(function(i){return (d.hourly.precipitation_probability[i]||0)+"%"})));
+      out.appendChild(pEl("div","tbl")).appendChild(t2)}
+    else out.appendChild(pEl("p","note","ยังไม่มีพยากรณ์รายชั่วโมงของ "+rd+" (พยากรณ์ล่วงหน้าได้ประมาณ 10 วัน)"));
+    out.insertBefore(pEl("div","tbl"),out.firstChild).appendChild(t1)};
+  if(ent&&Date.now()-ent.t<1800000){show(ent.d);return}
+  out.textContent="กำลังโหลดพยากรณ์…";
+  fetch("https://api.open-meteo.com/v1/forecast?latitude="+lat.toFixed(4)+"&longitude="+lon.toFixed(4)+"&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=14")
+   .then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){WX.cache[key]={t:Date.now(),d:d};if(PL.calc===C||true)show(d)})
+   .catch(function(){out.textContent="โหลดพยากรณ์ไม่ได้ (ต้องมีอินเทอร์เน็ต)"})}
+/* ---- แชร์: ภาพ / พิมพ์ PDF / GPX ---- */
+function planPng(){
+  var C=PL.calc;if(!C)return Promise.resolve(null);var W=1080,rowH=44,hh=360,cvc=$("planChart"),H=140+hh+(C.sec.length+2)*rowH+80,cv=document.createElement("canvas");cv.width=W;cv.height=H;var c=cv.getContext("2d");
+  var bg=css("--bg")||"#f6f3ec",ink=css("--ink"),mut=css("--muted"),acc=css("--accent"),bad=css("--bad"),ok=css("--ok");
+  c.fillStyle=bg;c.fillRect(0,0,W,H);c.fillStyle=ink;c.font="700 40px "+css("--font");c.textAlign="left";c.fillText(route.name||"แผนการวิ่ง",40,64);
+  c.font="500 26px "+css("--font");c.fillStyle=mut;c.fillText("เป้า "+fmtHM(C.target)+" · ออกตัว "+clkOf(0).s+" · "+C.tot.toFixed(1)+" กม. +"+Math.round(C.sec.reduce(function(a,s){return a+s.r.gain},0))+" ม.",40,104);
+  if(cvc&&cvc.width){var sc=Math.min((W-80)/cvc.width,hh/cvc.height);c.drawImage(cvc,40,130,cvc.width*Math.min(1,(W-80)/cvc.width*1),cvc.height*Math.min(1,(W-80)/cvc.width))}
+  var y=130+hh+20,cx=[40,330,440,560,690,820,940],hd=["จุด","กม.","ไต่","เวลา","นาฬิกา","ปิดจุด","เผื่อ"];
+  c.font="700 22px "+css("--font");c.fillStyle=mut;hd.forEach(function(h,j){c.fillText(h,cx[j],y)});y+=12;
+  C.sec.forEach(function(s,ix){y+=rowH;if(ix%2===0){c.fillStyle="rgba(0,0,0,.05)";c.fillRect(30,y-30,W-60,rowH)}
+    c.font="600 22px "+css("--font");c.fillStyle=ink;c.fillText(s.to.name.slice(0,22),cx[0],y);c.font="22px "+css("--mono");
+    c.fillText(s.to.km.toFixed(1),cx[1],y);c.fillText("+"+Math.round(s.r.gain),cx[2],y);c.fillText(fmtHM(s.min),cx[3],y);c.fillText(clkTxt(s.race),cx[4],y);
+    if(s.to.cut!=null){c.fillStyle=bad;c.fillText(fmtHM(s.to.cut),cx[5],y);c.fillStyle=s.margin<0?bad:s.margin<30?"#a8731a":ok;c.fillText((s.margin<0?"−":"+")+fmtHM(Math.abs(s.margin)),cx[6],y)}});
+  c.font="500 20px "+css("--font");c.fillStyle=mut;c.fillText("Trail Cutoff Clock "+APP_VER+" · เวลาเป็นค่าประมาณ",40,H-28);
+  return new Promise(function(res){cv.toBlob(res,"image/png")})}
+function saveBlobAs(b,name){var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},4000)}
+function planGpx(){
+  var C=PL.calc;if(!C||!route)return null;var esc=function(t){return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;")},o=['<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Trail Cutoff Clock" xmlns="http://www.topografix.com/GPX/1/1">\n'];
+  C.L.forEach(function(p,ix){var q=clamp(Math.round(p.km*1000/route.step),0,route.n),race=ix>0?C.sec[ix-1].race:0;
+    o.push('<wpt lat="'+route.lat[q].toFixed(6)+'" lon="'+route.lon[q].toFixed(6)+'"><ele>'+Math.round(route.se[q])+'</ele><name>'+esc(p.name)+'</name><desc>กม. '+p.km.toFixed(1)+' · ถึง '+clkTxt(race)+(p.cut!=null?' · ปิด '+clkTxt(p.cut):'')+'</desc></wpt>\n')});
+  o.push('<trk><name>'+esc(route.name||"route")+'</name><trkseg>\n');
+  for(var i=0;i<=route.n;i+=Math.max(1,Math.round(route.n/3000)))o.push('<trkpt lat="'+route.lat[i].toFixed(6)+'" lon="'+route.lon[i].toFixed(6)+'"><ele>'+Math.round(route.se[i])+'</ele></trkpt>\n');
+  o.push('</trkseg></trk></gpx>');return new Blob(o,{type:"application/gpx+xml"})}
+var TNT_PRESET={name:"TNT100",start:"09:00",total:102,st:[["A1_R1 Bor Wee",6,null],["A2 Huay Kok Moo",16,null],["A1_R2 Bor Wee",26,"14:30"],["CP1 Bor Wee Peak",32,null],["A1_R3 Bor Wee",37,null],["A3 Natural Science Park",43,"20:00"],["A4 Monastery",54,"22:00"],["A5 Khao Kra Jom",66,null],["A6 Phapok Temple",76,"03:30"],["A7 Baan Huay Nam Khao",89,"08:30"],["CP2 Khao Laem Peak",92,null],["CP3 Phueng tree (COT)",96,"12:30"],["Finish Natural Science Park",102,"14:00"]]};
+function planPreset(){
+  if(!route){alert("โหลดเส้นทาง GPX ของงานก่อน");return}
+  if(!confirm("ใส่จุดบริการและเวลาปิดจุดของ TNT100 (จากตารางที่คุณส่งมา) แทนที่ CP เดิม?\nระยะของแต่ละจุดในตารางปัดเป็นกม. จะปรับสัดส่วนให้พอดีความยาว GPX ถ้า GPX มี waypoint ชื่อตรงกัน แนะนำให้ใช้ปุ่ม waypoint แทน"))return;
+  var tot=route.total/1000,f=tot/TNT_PRESET.total,nc=[],ns=[];
+  TNT_PRESET.st.forEach(function(x){var km=Math.round(Math.min(tot,x[1]*f)*10)/10;if(x[2])nc.push({name:x[0],km:km,time:x[2]});else ns.push({name:x[0],km:km})});
+  cps=nc;S.xst=ns;S.pman={};planStart=TNT_PRESET.start;$("planStart").value=planStart;save();renderCps();renderPlan();drawAll();tick()}
+function planInit(){
+  var on=function(id,ev,f){var e=$(id);if(e)e["on"+ev]=f};
+  var num=function(id,key,lo,hi){on(id,"input",function(){var v=parseFloat($(id).value);if(isFinite(v)&&v>=lo&&v<=hi){S[key]=v;save();renderPlan()}})};
+  on("plTarget","change",function(){var v=$("plTarget").value.trim();if(!v){delete S.ptarget}else if(parseHM(v)!=null)S.ptarget=v;else{alert("รูปแบบเวลาไม่ถูกต้อง เช่น 29:00");return}save();renderPlan()});
+  num("plStop","pstop",0,60);num("plW","pw",30,200);num("plBag","pbag",0,30);num("plKcal","pkcal",0,800);num("plMl","pml",0,1500);
+  on("plDate","change",function(){S.pdate=$("plDate").value;save();planWeather()});
+  on("plWxSel","change",planWeather);
+  on("plAdd","click",function(){var n=$("plAddName").value.trim(),k=parseFloat($("plAddKm").value);if(!n||!isFinite(k)||!route)return;S.xst=S.xst||[];S.xst.push({name:n,km:Math.round(k*10)/10});$("plAddName").value="";$("plAddKm").value="";save();renderPlan()});
+  on("plPreset","click",planPreset);
+  on("plPng","click",function(){planPng().then(function(b){if(!b)return;var f=new File([b],"race-plan.png",{type:"image/png"});
+    if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f],title:"แผนการวิ่ง"}).catch(function(){});else saveBlobAs(b,"race-plan.png")})});
+  on("plPrint","click",function(){document.body.classList.add("printplan");setTimeout(function(){window.print();setTimeout(function(){document.body.classList.remove("printplan")},500)},50)});
+  on("plGpx","click",function(){var b=planGpx();if(b)saveBlobAs(b,"race-plan.gpx")});
+  var m=$("plStop");if(m)m.value=pg("pstop",3);if($("plW"))$("plW").value=pg("pw",60);if($("plBag"))$("plBag").value=pg("pbag",5);if($("plKcal"))$("plKcal").value=pg("pkcal",250);if($("plMl"))$("plMl").value=pg("pml",500);if($("plDate"))$("plDate").value=raceDate()}
+
 /* ================= tabs ================= */
-var tabs=["map","hill","cut","grp","set"];
+var tabs=["map","hill","plan","cut","grp","set"];
 function showTab(t){tabs.forEach(function(k){var on=k===t;$("t-"+k).setAttribute("aria-selected",on);$("p-"+k).hidden=!on});
+  if(t==="plan"){renderPlan()}
   if(t==="hill"){renderHills();drawCharts()}if(t==="map"){drawAll()}if(t==="set"){countHave()}if(t==="grp"){renderGroup()}}
 tabs.forEach(function(k){$("t-"+k).onclick=function(){showTab(k)}});
+planInit();
 
 /* ================= install + service worker ================= */
 var deferred=null;

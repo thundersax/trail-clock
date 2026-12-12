@@ -53,6 +53,7 @@
   <div class="tabs" role="tablist">
     <button role="tab" id="t-map" aria-selected="true">แผนที่</button>
     <button role="tab" id="t-hill" aria-selected="false">ทางชัน</button>
+    <button role="tab" id="t-plan" aria-selected="false">แผน</button>
     <button role="tab" id="t-cut" aria-selected="false">Cutoff</button>
     <button role="tab" id="t-grp" aria-selected="false">กลุ่ม</button>
     <button role="tab" id="t-set" aria-selected="false">ตั้งค่า</button>
@@ -120,6 +121,40 @@
       <div class="row"><label class="dl">เพซทางราบ (นาที/กม.) <input type="number" id="dPace" min="2" max="30" step="0.25" value="7" style="width:90px"></label>
       <label class="dl">ความล้า <select id="dFat"><option value="0">ไม่คิด</option><option value="0.5">ปกติ (+0.5% ต่อ 10 กม.)</option><option value="1">มาก (+1% ต่อ 10 กม.)</option></select></label></div>
       <div id="diffBody"></div>
+    </div>
+  </div>
+
+  <!-- แผนการวิ่ง -->
+  <div class="pane" id="p-plan" hidden>
+    <div class="card plcard">
+      <h3 class="dh">1 · ตั้งเป้าเวลา</h3>
+      <div class="plin">
+        <label class="dl">เวลาเป้า (ชม:นาที)<input type="text" id="plTarget" inputmode="numeric" placeholder="29:00" class="mono"></label>
+        <label class="dl">พักต่อจุด (นาที)<input type="number" id="plStop" min="0" max="60" class="mono"></label>
+        <label class="dl">น้ำหนักตัว (กก.)<input type="number" id="plW" min="30" max="200" class="mono"></label>
+        <label class="dl">น้ำหนักเป้ (กก.)<input type="number" id="plBag" min="0" max="30" class="mono"></label>
+        <label class="dl">กิน (kcal/ชม.)<input type="number" id="plKcal" min="0" max="800" step="10" class="mono"></label>
+        <label class="dl">น้ำ (มล./ชม.)<input type="number" id="plMl" min="0" max="1500" step="50" class="mono"></label>
+      </div>
+      <p class="note">เวลาออกตัวตั้งที่แท็บ Cutoff · เว้นเวลาเป้าว่างไว้ แอปจะประมาณจากเพซที่ตั้งในแท็บทางชัน</p>
+      <div class="dgrid" id="plSum"></div>
+    </div>
+    <div class="card plcard">
+      <h3 class="dh">2 · กราฟและแผนรายช่วง</h3>
+      <div class="plchart"><canvas id="planChart" style="height:340px"></canvas></div>
+      <div id="planBody"></div>
+      <div class="row pladd"><input type="text" id="plAddName" placeholder="ชื่อจุด (เช่น A8 น้ำ)" aria-label="ชื่อจุด"><input type="number" id="plAddKm" placeholder="กม." step="0.1" min="0" style="width:84px" class="mono" aria-label="กม."><button class="btn" id="plAdd">+ เพิ่มจุด</button></div>
+      <div class="row"><button class="btn" id="plPreset">📋 ใส่จุด TNT100 จากตาราง</button></div>
+    </div>
+    <div class="card plcard" id="plTerr"></div>
+    <div class="card plcard">
+      <h3 class="dh">พยากรณ์อากาศ ณ จุด</h3>
+      <div class="plin"><label class="dl">จุด<select id="plWxSel"></select></label><label class="dl">วันแข่ง<input type="date" id="plDate"></label></div>
+      <div id="plWx" class="note"></div>
+    </div>
+    <div class="card plcard">
+      <h3 class="dh">3 · แชร์แผน</h3>
+      <div class="row"><button class="btn primary" id="plPng">🖼 ภาพ (PNG)</button><button class="btn" id="plPrint">📄 พิมพ์ / PDF</button><button class="btn" id="plGpx">🗺 GPX + จุด</button></div>
     </div>
   </div>
 

@@ -12,7 +12,7 @@ var DEF_ATTR="© OpenStreetMap contributors";
 
 /* ================= state ================= */
 var route=null;
-var APP_VER="v33";
+var APP_VER="v34";
 var cps=[
   {name:"CP1",km:21,time:"08:30"},
   {name:"CP2",km:33.2,time:"12:00"},
@@ -361,6 +361,8 @@ function drawProfile(cv,tall){
     c.fillRect(L+x*bw,top,bw+.6,H-B-top);
   }
   c.globalAlpha=1;
+  c.beginPath();var first=true,stp=Math.max(1,Math.round((i1-i0)/Math.max(200,pw)));for(i=i0;i<=i1;i+=stp){var ox=X(i*route.step),oy=Y(route.se[i]);if(first){c.moveTo(ox,oy);first=false}else c.lineTo(ox,oy)}
+  c.strokeStyle=css("--ink");c.lineWidth=tall?1.8:1.4;c.lineJoin="round";c.stroke();
   if(rg.a!=null&&rg.b!=null&&Math.abs(rg.b-rg.a)>0){var xa=X(Math.min(rg.a,rg.b)*1000),xb=X(Math.max(rg.a,rg.b)*1000);
     c.fillStyle=css("--accent");c.globalAlpha=.18;c.fillRect(xa,T,xb-xa,H-B-T);c.globalAlpha=1;c.strokeStyle=css("--accent");c.lineWidth=2;
     c.beginPath();c.moveTo(xa,T);c.lineTo(xa,H-B);c.moveTo(xb,T);c.lineTo(xb,H-B);c.stroke()}
@@ -2288,7 +2290,10 @@ function planCalc(){
 var ZMET=[5,7,9,11,13],ZPCT=[0,81,90,94,100];
 function zoneRange(z){var m=S.phr&&S.phr[z-1];if(m)return m;var lt=+pg("plthr",0);if(!(lt>0))return "";
   var lo=Math.round(lt*ZPCT[z-1]/100),hi=z<5?Math.round(lt*ZPCT[z]/100)-1:null;return z===1?"<"+Math.round(lt*ZPCT[1]/100):(hi==null?"≥"+lo:lo+"-"+hi)}
-function zoneK(z,wt){var v=S.pzk&&S.pzk[z-1];return v!=null&&v!==""&&isFinite(+v)?+v:Math.round(ZMET[z-1]*(wt||(+pg("pw",60)+(+pg("pbag",5)))))}
+function zoneK(z,wt){var k=S.pzk||[],v=k[z-1];if(v!=null&&v!==""&&isFinite(+v))return +v;
+  var s=0,n=0;for(var q=0;q<5;q++){var x=k[q];if(x!=null&&x!==""&&isFinite(+x)&&+x>0){s+=+x/ZMET[q];n++}}
+  if(n)return Math.round(s/n*ZMET[z-1]); // เติมโซนที่ว่างตามสัดส่วน METs จากโซนที่กรอกเอง
+  return Math.round(ZMET[z-1]*(wt||(+pg("pw",60)+(+pg("pbag",5)))))}
 function pTimeStr(min){var m=Math.floor(min),s=Math.round((min-m)*60);return Math.floor(m/60)+":"+pad(m%60)}
 function paceStr(p){if(!p)return "-";var m=Math.floor(p),s=Math.round((p-m)*60);if(s===60){m++;s=0}return m+":"+pad(s)}
 function renderPlan(){
@@ -2368,7 +2373,7 @@ function renderZone(){
   for(var z=1;z<=5;z++)(function(z){var tr=pEl("tr");tr.appendChild(pEl("th",null,"Z"+z));
     var t1=pEl("td"),hr=pEl("input","pin");hr.type="text";hr.placeholder=zoneRange(z)||"เช่น 120-135";hr.value=(S.phr&&S.phr[z-1])||"";hr.style.width="92px";hr.setAttribute("aria-label","ช่วงหัวใจ Z"+z);
     hr.onchange=function(){S.phr=S.phr||[];S.phr[z-1]=hr.value.trim().slice(0,12);save();renderPlan()};t1.appendChild(hr);tr.appendChild(t1);
-    var t2=pEl("td"),k=pEl("input","pin");k.type="number";k.min=0;k.max=2000;k.step=10;k.placeholder=String(Math.round(ZMET[z-1]*wt));k.value=(S.pzk&&S.pzk[z-1]!=null&&S.pzk[z-1]!=="")?S.pzk[z-1]:"";k.setAttribute("aria-label","kcal ต่อชั่วโมง Z"+z);
+    var t2=pEl("td"),k=pEl("input","pin");k.type="number";k.min=0;k.max=2000;k.step=10;k.placeholder=String(zoneK(z,wt));k.value=(S.pzk&&S.pzk[z-1]!=null&&S.pzk[z-1]!=="")?S.pzk[z-1]:"";k.setAttribute("aria-label","kcal ต่อชั่วโมง Z"+z);
     k.onchange=function(){S.pzk=S.pzk||[];S.pzk[z-1]=k.value===""?"":Math.max(0,+k.value);save();renderPlan()};t2.appendChild(k);tr.appendChild(t2);b.appendChild(tr)})(z)}
 function planFeels(){var rd=raceDate(),best=null,key;for(key in WX.cache){var d=WX.cache[key].d;if(d&&d.hourly&&d.hourly.apparent_temperature){best=d;break}}
   if(!best){alert("ยังไม่มีพยากรณ์ในเครื่อง เปิดส่วนพยากรณ์อากาศด้านล่างขณะมีเน็ตก่อน แล้วกดอีกครั้ง");return}

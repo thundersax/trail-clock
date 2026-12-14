@@ -155,7 +155,7 @@
       <p class="note">ปรับน้ำตามอุณหภูมิที่รู้สึก: ×(1 + 0.04 × (อุณหภูมิ − 25)) จำกัด 0.8–1.6 เท่า · ว่างไว้ = ไม่ปรับ</p>
     </div>
     <div class="card plcard">
-      <h3 class="dh">2 · กราฟและแผนรายช่วง</h3>
+      <h3 class="dh">2 · กราฟและแผนรายช่วง <button class="btn mini" id="plFull" style="float:right">⤢ เต็มจอ</button></h3>
       <div class="plchart"><canvas id="planChart" style="height:340px"></canvas></div>
       <div id="planBody"></div>
       <div class="row pladd"><input type="text" id="plAddName" placeholder="ชื่อจุด (เช่น A8 น้ำ)" aria-label="ชื่อจุด"><input type="number" id="plAddKm" placeholder="กม." step="0.1" min="0" style="width:84px" class="mono" aria-label="กม."><button class="btn" id="plAdd">+ เพิ่มจุด</button></div>
@@ -188,6 +188,10 @@
       <thead><tr><th>จุด</th><th>กม.</th><th>Cutoff</th><th>วัน</th><th>เหลือ</th><th>สถานะ</th><th></th></tr></thead>
       <tbody id="cpBody"></tbody>
     </table></div>
+    <div id="xsBox" hidden>
+      <p class="note">จุดบริการจากไฟล์ GPX / แท็บแผน ที่ยังไม่มีเวลาปิด (ซิงค์กับแท็บแผน ใส่เวลาปิดเพื่อเปลี่ยนเป็น Cutoff)</p>
+      <div class="tbl"><table><thead><tr><th>จุด</th><th>กม.</th><th>ตั้งเวลาปิด</th><th></th></tr></thead><tbody id="xsBody"></tbody></table></div>
+    </div>
     <div class="row"><button class="btn" id="addCp">เพิ่มจุด</button></div>
     <p class="note">เวลา Cutoff เป็นนาฬิกาจริง ตอนกดสตาร์ท ระบบจะนับจากเวลาที่กดจริง โดยคงช่วงห่างจากเวลาปล่อยตัวไว้เหมือนเดิม</p>
   </div>
@@ -329,6 +333,10 @@
   </div>
   <canvas id="prof3"></canvas>
   <div class="sbar" id="sb3" aria-label="แถบเลื่อนกราฟ"><div class="sthumb"></div></div>
+</div>
+<div id="plFullBox" class="pfull" hidden role="dialog" aria-label="กราฟแผนเต็มจอ">
+  <div class="pfbar"><div class="mono pfinfo">กราฟแผน · เลื่อนซ้าย-ขวาได้ (หมุนจอแนวนอนจะเห็นมากขึ้น)</div><button class="btn primary" id="plFullClose">ปิด</button></div>
+  <div class="plchart" style="flex:1;min-height:0;margin:0 8px 8px"><canvas id="planChart2"></canvas></div>
 </div>
 <div id="rpFull" class="pfull rp" hidden role="dialog" aria-label="เล่นย้อนหลัง">
   <div class="pfbar"><div class="mono pfinfo" id="rpTitle"></div><button class="btn" id="rpPick">📂 GPX</button><button class="btn" id="rpFs">⛶ เต็มจอ</button><button class="btn" id="rpLock">🎯 ไม่ล็อก</button><button class="btn" id="rpSpin">🧭 หมุนตามทิศ</button><button class="btn" id="rpShare">🖼 ภาพสรุป</button><button class="btn danger" id="rpRec">⏺ บันทึกวิดีโอ</button><button class="btn primary" id="rpClose">ปิด</button></div><input type="file" id="rpFile" accept=".gpx,application/gpx+xml,text/xml,application/xml" multiple hidden>

@@ -12,7 +12,7 @@ var DEF_ATTR="© OpenStreetMap contributors";
 
 /* ================= state ================= */
 var route=null;
-var APP_VER="v31";
+var APP_VER="v32";
 var cps=[
   {name:"CP1",km:21,time:"08:30"},
   {name:"CP2",km:33.2,time:"12:00"},
@@ -345,9 +345,10 @@ function drawProfile(cv,tall){
   for(i=i0;i<=i1;i++){var e=route.se[i];if(e<mn)mn=e;if(e>mx)mx=e}
   mn=Math.floor(mn/50)*50;mx=Math.ceil(mx/50)*50;if(mx<=mn)mx=mn+50;
   var Y=function(e){return T+(1-(e-mn)/(mx-mn))*(H-T-B)},X=function(m){return L+(m-va)/(vb-va)*pw};
-  c.font="11px "+css("--mono");c.fillStyle=css("--muted");c.textBaseline="alphabetic";c.textAlign="right";
-  c.fillText(mx,L-5,T+4);c.fillText(mn,L-5,H-B);
-  c.strokeStyle=css("--line");c.lineWidth=1;c.beginPath();c.moveTo(L,H-B+.5);c.lineTo(W-R,H-B+.5);c.stroke();
+  c.fillStyle="rgba(110,180,220,.10)";c.fillRect(L,T,pw,H-T-B);
+  c.font="11px "+css("--mono");c.fillStyle=css("--muted");c.textBaseline="alphabetic";c.textAlign="right";c.strokeStyle=css("--line");c.lineWidth=1;
+  for(var gk=0;gk<=4;gk++){var gev=mn+(mx-mn)*gk/4,gy=Y(gev);c.beginPath();c.moveTo(L,gy+.5);c.lineTo(W-R,gy+.5);c.stroke();c.fillText(Math.round(gev),L-5,gy+4)}
+  c.strokeRect(L+.5,T+.5,pw-1,H-T-B-1);
   var spanKm=(vb-va)/1000,stepKm=[.1,.2,.5,1,2,5,10,20].filter(function(q){return spanKm/q<=(fz?12:8)})[0]||20;if(!fz)stepKm=tot/1000>40?10:(tot/1000>15?5:2);c.textAlign="center";
   for(var k=Math.ceil(va/1000/stepKm);k*stepKm*1000<=vb;k++){c.fillText(+(k*stepKm).toFixed(2),X(k*stepKm*1000),H-6)}
   c.save();c.beginPath();c.rect(L,0,pw+R,H-B+8);c.clip();
@@ -1094,11 +1095,23 @@ function renderCps(){
     ins[1].oninput=function(){var v=parseFloat(ins[1].value);if(!isNaN(v)){cp.km=v;save();drawAll();tick()}};
     ins[2].oninput=function(){if(ins[2].value){cp.time=ins[2].value;save();tick();drawAll()}};
     var sel=tr.querySelector(".cpd");sel.onchange=function(){if(sel.value==="")delete cp.d;else cp.d=+sel.value;save();renderCps();drawAll();tick()};
+    var nb=document.createElement("button");nb.className="x";nb.textContent="⇩";nb.title="เอาเวลาปิดออก (เก็บเป็นจุดบริการ)";nb.setAttribute("aria-label","เอาเวลาปิดจุดออก");
+    nb.onclick=function(){S.xst=S.xst||[];S.xst.push({name:cp.name,km:cp.km});cps.splice(i,1);save();renderCps();drawAll();tick();if(!$("p-plan").hidden)renderPlan()};tr.lastChild.appendChild(nb);
     tr.querySelector(".x").onclick=function(){cps.splice(i,1);save();renderCps();drawAll();tick()};
     tb.appendChild(tr);
   });
-  cpDayRefresh();try{renderDiff()}catch(e){}
+  renderXs();cpDayRefresh();try{renderDiff()}catch(e){}
 }
+function renderXs(){
+  var tb=$("xsBody");if(!tb)return;tb.textContent="";var xs=S.xst||[];$("xsBox").hidden=!xs.length;
+  xs.forEach(function(x,xi){var tr=document.createElement("tr");
+    tr.innerHTML='<td><input aria-label="ชื่อจุด"></td><td><input class="km mono" type="number" step="0.1" min="0" aria-label="กม."></td><td><input class="tm mono" type="time" aria-label="ตั้งเวลาปิดจุด"></td><td><button class="x" aria-label="ลบจุดนี้">×</button></td>';
+    var ins=tr.getElementsByTagName("input");ins[0].value=x.name;ins[1].value=x.km;
+    ins[0].oninput=function(){x.name=ins[0].value;save();drawAll()};
+    ins[1].oninput=function(){var v=parseFloat(ins[1].value);if(!isNaN(v)){x.km=v;save();drawAll()}};
+    ins[2].onchange=function(){if(!ins[2].value)return;cps.push({name:x.name,km:x.km,time:ins[2].value});cps.sort(function(a,b){return a.km-b.km});S.xst.splice(xi,1);save();renderCps();drawAll();tick();if(!$("p-plan").hidden)renderPlan()};
+    tr.querySelector(".x").onclick=function(){S.xst.splice(xi,1);save();renderXs();drawAll();if(!$("p-plan").hidden)renderPlan()};
+    tb.appendChild(tr)})}
 function cpDayRefresh(){
   cps.forEach(function(cp,i){var tr=$("cp"+i);if(!tr)return;var sel=tr.querySelector(".cpd");if(!sel||document.activeElement===sel)return;
     var want=sel.getAttribute("data-k"),k=cps.length+"|"+raceDate()+"|"+planStart+"|"+cpDay(cp)+"|"+(cp.d==null?"a":cp.d);if(want===k)return;sel.setAttribute("data-k",k);
@@ -2288,7 +2301,7 @@ function renderPlan(){
    .forEach(function(x){var c=pEl("div","dcell");c.appendChild(pEl("div","dl",x[0]));c.appendChild(pEl("div","dv mono",x[1]));sum.appendChild(c)});
   if(C.over)box.appendChild(pEl("p","msg err","เวลาที่แก้เองรวมกันเกินเวลาเป้า ช่วงอื่นจึงถูกบีบเหลือ 0 ลองลดเวลาที่แก้เอง หรือเพิ่มเวลาเป้า"));
   // chart
-  drawPlanChart();
+  drawPlanChart();if(PL.full)drawPlanChart($("planChart2"));
   // table
   var wrap=pEl("div","tbl plt"),tb=pEl("table"),hd=pEl("tr");
   ["จุด","กม.","สะสม","KmE","ปิดจุด","ไต่","ลง","เพซ","เวลา","เวลารวม","นาฬิกา","เผื่อ","กิน kcal","น้ำ ml","แก้เอง",""].forEach(function(h){hd.appendChild(pEl("th",null,h))});
@@ -2320,7 +2333,7 @@ function renderPlan(){
     tc.appendChild(g)}
   // weather station list
   var ws=$("plWxSel");if(ws){var cur=ws.value;ws.textContent="";C.L.forEach(function(p,i){var o=pEl("option",null,p.name+" ("+p.km.toFixed(1)+" กม.)");o.value=i;ws.appendChild(o)});ws.value=cur&&C.L[cur]?cur:0}
-  renderNut(C);planLive();
+  renderNut(C);planLive();renderXs();
   planWeather()}
 function renderNut(C){
   var box=$("plNut");if(!box)return;box.textContent="";
@@ -2419,8 +2432,9 @@ function showPlanView(o){
 function planSetCut(xi){var x=S.xst[xi];if(!x)return;var v=prompt("เวลาปิดจุด "+x.name+" (เวลานาฬิกา เช่น 22:00)","");if(v==null)return;
   var m=/^\s*(\d{1,2})[:.](\d{2})\s*$/.exec(v);if(!m||+m[1]>23||+m[2]>59){alert("รูปแบบเวลาไม่ถูกต้อง เช่น 22:00");return}
   cps.push({name:x.name,km:Math.round(x.km*10)/10,time:pad(+m[1])+":"+m[2]});cps.sort(function(a,b){return a.km-b.km});S.xst.splice(xi,1);save();renderCps();renderPlan();drawAll();tick()}
-function drawPlanChart(){
-  var cv=$("planChart"),C=PL.calc;if(!cv||!C||!route)return;var wrap=cv.parentNode,W=Math.max(wrap.clientWidth,C.L.length*58+60);
+function drawPlanChart(cv0){
+  var cv=cv0||$("planChart"),C=PL.calc;if(!cv||!C||!route)return;var wrap=cv.parentNode,full=cv.id==="planChart2",W=Math.max(wrap.clientWidth,C.L.length*(full?84:58)+60);
+  if(full)cv.style.height=Math.max(300,wrap.clientHeight-4)+"px";
   cv.style.width=W+"px";var s=setup(cv),c=s.c,H=s.h;W=s.w;c.clearRect(0,0,W,H);
   var Lm=44,Rm=16,T=24,B=126,pw=W-Lm-Rm,tot=route.total,mn=1e9,mx=-1e9,i;
   for(i=0;i<=route.n;i++){var e=route.se[i];if(e<mn)mn=e;if(e>mx)mx=e}
@@ -2524,7 +2538,10 @@ function planPreset(){
   var tot=route.total/1000,f=tot/TNT_PRESET.total,nc=[],ns=[];
   TNT_PRESET.st.forEach(function(x){var km=Math.round(Math.min(tot,x[1]*f)*10)/10;if(x[2])nc.push({name:x[0],km:km,time:x[2]});else ns.push({name:x[0],km:km})});
   cps=nc;S.xst=ns;S.pman={};planStart=TNT_PRESET.start;$("planStart").value=planStart;save();renderCps();renderPlan();drawAll();tick()}
+function on0(id,ev,f){var e=$(id);if(e)e["on"+ev]=f}
 function planInit(){
+  on0("plFull","click",function(){var o=$("plFullBox");o.hidden=false;PL.full=true;drawPlanChart($("planChart2"))});
+  on0("plFullClose","click",function(){$("plFullBox").hidden=true;PL.full=false});
   var on=function(id,ev,f){var e=$(id);if(e)e["on"+ev]=f};
   var num=function(id,key,lo,hi){on(id,"input",function(){var v=parseFloat($(id).value);if(isFinite(v)&&v>=lo&&v<=hi){S[key]=v;save();renderPlan()}})};
   on("plTarget","change",function(){var v=$("plTarget").value.trim();if(!v){delete S.ptarget}else if(parseHM(v)!=null)S.ptarget=v;else{alert("รูปแบบเวลาไม่ถูกต้อง เช่น 29:00");return}save();renderPlan()});
@@ -2580,7 +2597,7 @@ else{$("gpxMsg").textContent=(route.name?route.name+" · ":"")+(route.total/1000
 var _r=route;route=null;setRoute(_r,false);
 if(!route){var lp=null;try{lp=JSON.parse(LS.get("tcc.lastpos")||"null")}catch(e){}if(lp&&lp.length===2){MV.u=lp[0];MV.v=lp[1];MV.z=14}else{MV.u=(100.5+180)/360;MV.v=merc(13.75);MV.z=8}}
 lastKm=runnerKm();
-window.addEventListener("resize",function(){drawAll()});
+window.addEventListener("resize",function(){drawAll();if(PL.full)drawPlanChart($("planChart2"))});
 try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(){drawAll()})}catch(e){}
 $("gName").value=S.gName||"";$("gRoom").value=S.gRoom||"";if(S.gCu&&!cuDecode(S.gCu)){S.gCu="";if((S.gAv|0)===8||(S.gAv|0)===CUI)S.gAv=0}else if(S.gCu&&(S.gAv|0)===8)S.gAv=CUI;
 buildPicker();$("gShare").checked=S.gShare!==false;$("gView").checked=!!S.gView;$("fbUrl").value=S.fbUrl||"";

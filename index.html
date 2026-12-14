@@ -139,6 +139,21 @@
       <p class="note">เวลาออกตัวตั้งที่แท็บ Cutoff · เว้นเวลาเป้าว่างไว้ แอปจะประมาณจากเพซที่ตั้งในแท็บทางชัน</p>
       <div class="dgrid" id="plSum"></div>
     </div>
+    <div class="card plcard" id="plLive" hidden></div>
+    <div class="card plcard">
+      <h3 class="dh">โซนหัวใจ · พลังงาน · เกลือแร่</h3>
+      <table class="zt"><thead><tr><th></th><th>HR (ครั้ง/นาที)</th><th>เผา kcal/ชม.</th></tr></thead><tbody id="plZoneBody"></tbody></table>
+      <p class="note">ช่องว่าง = ค่าเริ่มต้นประมาณจากน้ำหนักตัว+เป้ (Z1–Z5 ≈ 5/7/9/11/13 METs) ปรับให้ตรงกับของคุณได้ เช่นดูจากกิจกรรมเก่าใน Strava/นาฬิกา (kcal ÷ ชั่วโมง ที่โซนนั้น)</p>
+      <div class="plin">
+        <label class="dl">คาร์บ (ก./ชม.)<input type="number" id="plCarb" min="0" max="200" class="mono"></label>
+        <label class="dl">โซเดียม (มก./ชม.)<input type="number" id="plNa" min="0" max="2000" step="50" class="mono"></label>
+        <label class="dl">เจล 1 ซอง (kcal)<input type="number" id="plGel" min="0" max="400" class="mono"></label>
+        <label class="dl">ความจุน้ำที่แบกได้ (มล.)<input type="number" id="plCap" min="0" max="5000" step="100" class="mono"></label>
+        <label class="dl">อุณหภูมิที่รู้สึก (°C)<input type="number" id="plFl" min="-10" max="55" step="0.5" placeholder="ไม่ปรับ" class="mono"></label>
+      </div>
+      <div class="row"><button class="btn" id="plFlBtn">ใช้ค่าเฉลี่ยจากพยากรณ์</button></div>
+      <p class="note">ปรับน้ำตามอุณหภูมิที่รู้สึก: ×(1 + 0.04 × (อุณหภูมิ − 25)) จำกัด 0.8–1.6 เท่า · ว่างไว้ = ไม่ปรับ</p>
+    </div>
     <div class="card plcard">
       <h3 class="dh">2 · กราฟและแผนรายช่วง</h3>
       <div class="plchart"><canvas id="planChart" style="height:340px"></canvas></div>
@@ -146,6 +161,7 @@
       <div class="row pladd"><input type="text" id="plAddName" placeholder="ชื่อจุด (เช่น A8 น้ำ)" aria-label="ชื่อจุด"><input type="number" id="plAddKm" placeholder="กม." step="0.1" min="0" style="width:84px" class="mono" aria-label="กม."><button class="btn" id="plAdd">+ เพิ่มจุด</button></div>
       <div class="row"><button class="btn" id="plPreset">📋 ใส่จุด TNT100 จากตาราง</button></div>
     </div>
+    <div class="card plcard"><h3 class="dh">พลังงาน · น้ำ · เกลือแร่ รายช่วง และบันทึกต่อจุด</h3><div id="plNut"></div></div>
     <div class="card plcard" id="plTerr"></div>
     <div class="card plcard">
       <h3 class="dh">พยากรณ์อากาศ ณ จุด</h3>
@@ -154,7 +170,7 @@
     </div>
     <div class="card plcard">
       <h3 class="dh">3 · แชร์แผน</h3>
-      <div class="row"><button class="btn primary" id="plPng">🖼 ภาพ (PNG)</button><button class="btn" id="plPrint">📄 พิมพ์ / PDF</button><button class="btn" id="plGpx">🗺 GPX + จุด</button></div>
+      <div class="row"><button class="btn primary" id="plPng">🖼 ภาพ (PNG)</button><button class="btn" id="plPrint">📄 พิมพ์ / PDF</button><button class="btn" id="plLink">🔗 คัดลอกลิงก์แผน (ดูอย่างเดียว)</button><button class="btn" id="plGpx">🗺 GPX + จุด</button></div>
     </div>
   </div>
 
@@ -164,8 +180,12 @@
       <label class="label" for="planStart">เวลาปล่อยตัวตามโปรแกรม</label>
       <input type="time" id="planStart" value="03:30" style="max-width:160px">
     </div>
+    <div class="field">
+      <label class="label" for="cutDate">วันแข่ง (ใช้กับพยากรณ์อากาศและเวลาข้ามวัน)</label>
+      <input type="date" id="cutDate" style="max-width:190px">
+    </div>
     <div class="tbl"><table>
-      <thead><tr><th>จุด</th><th>กม.</th><th>Cutoff</th><th>เหลือ</th><th>สถานะ</th><th></th></tr></thead>
+      <thead><tr><th>จุด</th><th>กม.</th><th>Cutoff</th><th>วัน</th><th>เหลือ</th><th>สถานะ</th><th></th></tr></thead>
       <tbody id="cpBody"></tbody>
     </table></div>
     <div class="row"><button class="btn" id="addCp">เพิ่มจุด</button></div>

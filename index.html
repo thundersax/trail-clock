@@ -142,8 +142,12 @@
     <div class="card plcard" id="plLive" hidden></div>
     <div class="card plcard">
       <h3 class="dh">โซนหัวใจ · พลังงาน · เกลือแร่</h3>
+      <div class="plin">
+        <label class="dl">LTHR (bpm) ตามนาฬิกา<input type="number" id="plLthr" min="0" max="230" placeholder="เช่น 165" class="mono"></label>
+        <label class="dl">กิน = % ของที่เผา<input type="number" id="plRep" min="0" max="150" placeholder="ปิด" class="mono"></label>
+      </div>
       <table class="zt"><thead><tr><th></th><th>HR (ครั้ง/นาที)</th><th>เผา kcal/ชม.</th></tr></thead><tbody id="plZoneBody"></tbody></table>
-      <p class="note">ช่องว่าง = ค่าเริ่มต้นประมาณจากน้ำหนักตัว+เป้ (Z1–Z5 ≈ 5/7/9/11/13 METs) ปรับให้ตรงกับของคุณได้ เช่นดูจากกิจกรรมเก่าใน Strava/นาฬิกา (kcal ÷ ชั่วโมง ที่โซนนั้น)</p>
+      <p class="note">ช่องว่าง = ค่าเริ่มต้นประมาณจากน้ำหนักตัว+เป้ (Z1–Z5 ≈ 5/7/9/11/13 METs) ปรับให้ตรงกับของคุณได้ · ใส่ LTHR แล้วแอปแสดงช่วง bpm ของแต่ละโซนให้ (Z1 <81%, Z2 81–89, Z3 90–93, Z4 94–99, Z5 ≥100% ของ LTHR) · เลือกโซนรายช่วงสูงกว่าที่แอปเดา เวลาช่วงนั้นจะสั้นลง (~7% ต่อโซน) และเผาเยอะขึ้น แผนทั้งหมดคำนวณใหม่ตามทันที · ถ้ากรอก “กิน = % ของที่เผา” แคลที่ต้องกินจะตามที่เผาแทน kcal/ชม. คงที่ · ดูจากกิจกรรมเก่าใน Strava/นาฬิกา (kcal ÷ ชั่วโมง ที่โซนนั้น)</p>
       <div class="plin">
         <label class="dl">คาร์บ (ก./ชม.)<input type="number" id="plCarb" min="0" max="200" class="mono"></label>
         <label class="dl">โซเดียม (มก./ชม.)<input type="number" id="plNa" min="0" max="2000" step="50" class="mono"></label>

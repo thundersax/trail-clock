@@ -12,7 +12,7 @@ var DEF_ATTR="© OpenStreetMap contributors";
 
 /* ================= state ================= */
 var route=null;
-var APP_VER="v32";
+var APP_VER="v33";
 var cps=[
   {name:"CP1",km:21,time:"08:30"},
   {name:"CP2",km:33.2,time:"12:00"},
@@ -2268,23 +2268,26 @@ function planCalc(){
   for(i=1;i<L.length;i++){var a=L[i-1].km,b=L[i].km,r=rangeStats(a,b);
     if(!r)r={a:a,b:b,dist:Math.max(10,(b-a)*1000),gain:0,loss:0,net:0,netG:0,upL:0,upG:0,dnL:0,dnG:0,mu:0,md:0,t:Math.max(1000,(b-a)*dPace()*60000),e0:0,e1:0};
     var key=L[i].key;
-    sec.push({i:i,from:L[i-1],to:L[i],r:r,w:Math.max(r.t,1),key:key,manual:man[key]!=null,mt:+man[key],stopAfter:i<L.length-1?stopOf(L[i]):0})}
+    var kmS=r.dist/1000,gpk0=kmS>0?r.gain/kmS:0,dpk0=kmS>0?(r.loss-r.gain)/kmS:0,za0=2;if(gpk0>=70)za0++;if(gpk0>=140)za0++;if(dpk0>=70)za0--;za0=clamp(za0,1,5);
+    var zsv=(S.pzs||{})[key],zz=zsv?clamp(+zsv,1,5):za0,zf=clamp(1-0.07*(zz-za0),0.6,1.4);
+    sec.push({i:i,from:L[i-1],to:L[i],r:r,w:Math.max(r.t*zf,1),key:key,manual:man[key]!=null,mt:+man[key],stopAfter:i<L.length-1?stopOf(L[i]):0,zauto:za0,zone:zz,zman:!!zsv})}
   var stop=stopDef,totStop=0,wsum=0;sec.forEach(function(s){wsum+=s.w;totStop+=s.stopAfter});
   var tgt=parseHM(S.ptarget),auto=tgt==null;if(auto)tgt=wsum/60000+totStop;
   var fixed=0,fw=0;sec.forEach(function(s){if(s.manual)fixed+=s.mt;else fw+=s.w});
   var rem=tgt-totStop-fixed,acc=0,cumStop=0,wt=+pg("pw",60)+(+pg("pbag",5)),kh=+pg("pkcal",250),mh=+pg("pml",500);
   var fl=S.pfl===""||S.pfl==null?null:+S.pfl,wf=fl==null||!isFinite(fl)?1:clamp(1+0.04*(fl-25),0.8,1.6),cap=+pg("pcap",0),carbH=+pg("pcarb",60),naH=+pg("pna",500),gel=+pg("pgel",100);
-  var restK=Math.round(1.5*wt),cumDef=0,zs=S.pzs||{};
+  var restK=Math.round(1.5*wt),cumDef=0,rep=+pg("prep",0)||0;
   sec.forEach(function(s){s.min=s.manual?s.mt:(fw?Math.max(0,rem)*s.w/fw:0);acc+=s.min;s.race=acc+cumStop;cumStop+=s.stopAfter;
     s.margin=s.to.cut!=null?s.to.cut-s.race:null;var km=s.r.dist/1000;s.keff=km+s.r.gain/100;
     var hrs=(s.min+s.stopAfter)/60;s.hrs=hrs;s.eat=Math.round(kh*hrs);s.water=Math.round(mh*hrs*wf/50)*50;
-    var gpk=km>0?s.r.gain/km:0,dpk=km>0?(s.r.loss-s.r.gain)/km:0,za=2;if(gpk>=70)za++;if(gpk>=140)za++;if(dpk>=70)za--;za=clamp(za,1,5);
-    s.zauto=za;s.zone=zs[s.key]?clamp(+zs[s.key],1,5):za;s.zman=!!zs[s.key];
     s.burn=Math.round(zoneK(s.zone,wt)*s.min/60+restK*s.stopAfter/60);
+    if(rep>0)s.eat=Math.round(s.burn*rep/100);
     cumDef+=s.burn-s.eat;s.def=cumDef;s.carb=Math.round(carbH*hrs);s.na=Math.round(naH*hrs/50)*50;s.gels=gel>0?Math.ceil(s.eat/gel):0;s.capWarn=cap>0&&s.water>cap;
     s.pace=km>0?s.min/km:0});
   return {L:L,sec:sec,target:tgt,auto:auto,stop:stop,over:rem<0,tot:tot,wf:wf,wt:wt}}
-var ZMET=[5,7,9,11,13];
+var ZMET=[5,7,9,11,13],ZPCT=[0,81,90,94,100];
+function zoneRange(z){var m=S.phr&&S.phr[z-1];if(m)return m;var lt=+pg("plthr",0);if(!(lt>0))return "";
+  var lo=Math.round(lt*ZPCT[z-1]/100),hi=z<5?Math.round(lt*ZPCT[z]/100)-1:null;return z===1?"<"+Math.round(lt*ZPCT[1]/100):(hi==null?"≥"+lo:lo+"-"+hi)}
 function zoneK(z,wt){var v=S.pzk&&S.pzk[z-1];return v!=null&&v!==""&&isFinite(+v)?+v:Math.round(ZMET[z-1]*(wt||(+pg("pw",60)+(+pg("pbag",5)))))}
 function pTimeStr(min){var m=Math.floor(min),s=Math.round((min-m)*60);return Math.floor(m/60)+":"+pad(m%60)}
 function paceStr(p){if(!p)return "-";var m=Math.floor(p),s=Math.round((p-m)*60);if(s===60){m++;s=0}return m+":"+pad(s)}
@@ -2342,8 +2345,8 @@ function renderNut(C){
   var th=pEl("thead");th.appendChild(hd);tb.appendChild(th);var bd=pEl("tbody"),T={b:0,e:0,c:0,g:0,n:0,w:0};
   C.sec.forEach(function(s){var tr=pEl("tr"),d=s.burn-s.eat;T.b+=s.burn;T.e+=s.eat;T.c+=s.carb;T.g+=s.gels;T.n+=s.na;T.w+=s.water;
     tr.appendChild(pEl("td","pl-name",s.to.name));
-    var td=pEl("td"),sel=pEl("select","pin");var o0=pEl("option",null,"อัตโนมัติ (Z"+s.zauto+")");o0.value="";sel.appendChild(o0);
-    for(var z=1;z<=5;z++){var o=pEl("option",null,"Z"+z);o.value=z;sel.appendChild(o)}sel.value=s.zman?String(s.zone):"";sel.setAttribute("aria-label","โซนหัวใจ");
+    var td=pEl("td"),sel=pEl("select","pin");var o0=pEl("option",null,"อัตโนมัติ (Z"+s.zauto+(zoneRange(s.zauto)?" "+zoneRange(s.zauto):"")+")");o0.value="";sel.appendChild(o0);
+    for(var z=1;z<=5;z++){var o=pEl("option",null,"Z"+z+(zoneRange(z)?" ("+zoneRange(z)+")":""));o.value=z;sel.appendChild(o)}sel.value=s.zman?String(s.zone):"";sel.setAttribute("aria-label","โซนหัวใจ");
     sel.onchange=function(){S.pzs=S.pzs||{};if(sel.value==="")delete S.pzs[s.key];else S.pzs[s.key]=+sel.value;save();renderPlan()};td.appendChild(sel);tr.appendChild(td);
     [s.burn,s.eat,(d>0?"+":"")+d,Math.round(s.def),s.carb,s.gels,s.na,s.water].forEach(function(x,j){var c=pEl("td","mono",typeof x==="number"?x.toLocaleString("en-US"):x);
       if(j===2&&d>0)c.style.color="var(--bad)";if(j===3&&s.def>4000)c.style.color="var(--bad)";else if(j===3&&s.def>2500)c.style.color="var(--warn)";
@@ -2363,8 +2366,8 @@ function renderNut(C){
 function renderZone(){
   var b=$("plZoneBody");if(!b)return;b.textContent="";var wt=+pg("pw",60)+(+pg("pbag",5));
   for(var z=1;z<=5;z++)(function(z){var tr=pEl("tr");tr.appendChild(pEl("th",null,"Z"+z));
-    var t1=pEl("td"),hr=pEl("input","pin");hr.type="text";hr.placeholder="เช่น 120-135";hr.value=(S.phr&&S.phr[z-1])||"";hr.style.width="92px";hr.setAttribute("aria-label","ช่วงหัวใจ Z"+z);
-    hr.onchange=function(){S.phr=S.phr||[];S.phr[z-1]=hr.value.trim().slice(0,12);save()};t1.appendChild(hr);tr.appendChild(t1);
+    var t1=pEl("td"),hr=pEl("input","pin");hr.type="text";hr.placeholder=zoneRange(z)||"เช่น 120-135";hr.value=(S.phr&&S.phr[z-1])||"";hr.style.width="92px";hr.setAttribute("aria-label","ช่วงหัวใจ Z"+z);
+    hr.onchange=function(){S.phr=S.phr||[];S.phr[z-1]=hr.value.trim().slice(0,12);save();renderPlan()};t1.appendChild(hr);tr.appendChild(t1);
     var t2=pEl("td"),k=pEl("input","pin");k.type="number";k.min=0;k.max=2000;k.step=10;k.placeholder=String(Math.round(ZMET[z-1]*wt));k.value=(S.pzk&&S.pzk[z-1]!=null&&S.pzk[z-1]!=="")?S.pzk[z-1]:"";k.setAttribute("aria-label","kcal ต่อชั่วโมง Z"+z);
     k.onchange=function(){S.pzk=S.pzk||[];S.pzk[z-1]=k.value===""?"":Math.max(0,+k.value);save();renderPlan()};t2.appendChild(k);tr.appendChild(t2);b.appendChild(tr)})(z)}
 function planFeels(){var rd=raceDate(),best=null,key;for(key in WX.cache){var d=WX.cache[key].d;if(d&&d.hourly&&d.hourly.apparent_temperature){best=d;break}}
@@ -2543,14 +2546,14 @@ function planInit(){
   on0("plFull","click",function(){var o=$("plFullBox");o.hidden=false;PL.full=true;drawPlanChart($("planChart2"))});
   on0("plFullClose","click",function(){$("plFullBox").hidden=true;PL.full=false});
   var on=function(id,ev,f){var e=$(id);if(e)e["on"+ev]=f};
-  var num=function(id,key,lo,hi){on(id,"input",function(){var v=parseFloat($(id).value);if(isFinite(v)&&v>=lo&&v<=hi){S[key]=v;save();renderPlan()}})};
+  var num=function(id,key,lo,hi){on(id,"input",function(){var v=parseFloat($(id).value);if($(id).value===""){S[key]="";save();renderZone();renderPlan()}else if(isFinite(v)&&v>=lo&&v<=hi){S[key]=v;save();if(key==="plthr")renderZone();renderPlan()}})};
   on("plTarget","change",function(){var v=$("plTarget").value.trim();if(!v){delete S.ptarget}else if(parseHM(v)!=null)S.ptarget=v;else{alert("รูปแบบเวลาไม่ถูกต้อง เช่น 29:00");return}save();renderPlan()});
   num("plStop","pstop",0,60);num("plW","pw",30,200);num("plBag","pbag",0,30);num("plKcal","pkcal",0,800);num("plMl","pml",0,1500);
   on("plDate","change",function(){S.pdate=$("plDate").value;if($("cutDate"))$("cutDate").value=S.pdate;save();planWeather();tick()});
   on("plWxSel","change",planWeather);
   on("plAdd","click",function(){var n=$("plAddName").value.trim(),k=parseFloat($("plAddKm").value);if(!n||!isFinite(k)||!route)return;S.xst=S.xst||[];S.xst.push({name:n,km:Math.round(k*10)/10});$("plAddName").value="";$("plAddKm").value="";save();renderPlan()});
   on("plPreset","click",planPreset);
-  [["plCarb","pcarb",0,200],["plNa","pna",0,2000],["plGel","pgel",0,400],["plCap","pcap",0,5000]].forEach(function(x){num(x[0],x[1],x[2],x[3]);var e=$(x[0]);if(e)e.value=pg(x[1],{pcarb:60,pna:500,pgel:100,pcap:1000}[x[1]])});
+  [["plLthr","plthr",0,230],["plRep","prep",0,150],["plCarb","pcarb",0,200],["plNa","pna",0,2000],["plGel","pgel",0,400],["plCap","pcap",0,5000]].forEach(function(x){num(x[0],x[1],x[2],x[3]);var e=$(x[0]);if(e)e.value=pg(x[1],{pcarb:60,pna:500,pgel:100,pcap:1000,plthr:"",prep:""}[x[1]])});
   on("plFl","input",function(){var v=$("plFl").value;if(v===""){S.pfl="";save();renderPlan()}else{var q=parseFloat(v);if(isFinite(q)&&q>=-10&&q<=55){S.pfl=q;save();renderPlan()}}});if($("plFl"))$("plFl").value=pg("pfl","");
   on("plFlBtn","click",planFeels);
   on("plLink","click",function(){var u=planLink();if(!u)return;copyText(u,$("plLink"),"🔗 คัดลอกลิงก์แผน (ดูอย่างเดียว)")});

@@ -12,7 +12,7 @@ var DEF_ATTR="© OpenStreetMap contributors";
 
 /* ================= state ================= */
 var route=null;
-var APP_VER="v34";
+var APP_VER="v35";
 var cps=[
   {name:"CP1",km:21,time:"08:30"},
   {name:"CP2",km:33.2,time:"12:00"},
@@ -2283,6 +2283,7 @@ function planCalc(){
     s.margin=s.to.cut!=null?s.to.cut-s.race:null;var km=s.r.dist/1000;s.keff=km+s.r.gain/100;
     var hrs=(s.min+s.stopAfter)/60;s.hrs=hrs;s.eat=Math.round(kh*hrs);s.water=Math.round(mh*hrs*wf/50)*50;
     s.burn=Math.round(zoneK(s.zone,wt)*s.min/60+restK*s.stopAfter/60);
+    s.aKcal=Math.round(s.burn*((rep>0?rep:40))/100);s.aWater=Math.round(500*clamp(1+0.08*(s.zone-2),0.8,1.4)*wf*hrs/50)*50;s.aNa=Math.round(500*wf*clamp(1+0.05*(s.zone-2),0.85,1.2)*hrs/50)*50;
     if(rep>0)s.eat=Math.round(s.burn*rep/100);
     cumDef+=s.burn-s.eat;s.def=cumDef;s.carb=Math.round(carbH*hrs);s.na=Math.round(naH*hrs/50)*50;s.gels=gel>0?Math.ceil(s.eat/gel):0;s.capWarn=cap>0&&s.water>cap;
     s.pace=km>0?s.min/km:0});
@@ -2300,8 +2301,8 @@ function renderPlan(){
   var box=$("planBody");if(!box)return;box.textContent="";
   if(!route){box.appendChild(pEl("p","note","โหลดเส้นทาง GPX ก่อน (แท็บตั้งค่า) แล้วค่อยวางแผน"));PL.calc=null;return}
   var C=planCalc();PL.calc=C;
-  $("plTarget").placeholder=fmtHM(C.target);
-  if(document.activeElement!==$("plTarget"))$("plTarget").value=S.ptarget||"";
+  var ta=fmtHM(C.target).split(":");$("plTH").placeholder=ta[0];$("plTM").placeholder=ta[1];
+  if(document.activeElement!==$("plTH")&&document.activeElement!==$("plTM")){var tp=parseHM(S.ptarget);$("plTH").value=tp==null?"":Math.floor(tp/60);$("plTM").value=tp==null?"":tp%60}
   var sum=$("plSum");sum.textContent="";
   var tot=C.sec.reduce(function(a,s){return {d:a.d+s.r.dist,g:a.g+s.r.gain,l:a.l+s.r.loss,k:a.k+s.keff,b:a.b+s.burn,e:a.e+s.eat,w:a.w+s.water}},{d:0,g:0,l:0,k:0,b:0,e:0,w:0});
   [["เวลารวมเป้า",fmtHM(C.target)+(C.auto?" (ประมาณ)":"")],["เพซเฉลี่ย",paceStr(C.target/(C.tot||1))+" /กม."],["ระยะ / ไต่",C.tot.toFixed(1)+" กม. / +"+Math.round(tot.g)+" ม."],["Km-effort",tot.k.toFixed(0)],
@@ -2346,7 +2347,7 @@ function renderPlan(){
 function renderNut(C){
   var box=$("plNut");if(!box)return;box.textContent="";
   var wrap=pEl("div","tbl plt"),tb=pEl("table"),hd=pEl("tr");
-  ["ช่วง (ถึงจุด)","โซน","เผา kcal","กิน kcal","ขาด","ขาดสะสม","คาร์บ ก.","เจล","โซเดียม มก.","น้ำ มล.","พัก (นาที)","บันทึก / Drop bag"].forEach(function(h){hd.appendChild(pEl("th",null,h))});
+  ["ช่วง (ถึงจุด)","โซน","เผา kcal","กิน kcal","ขาด","ขาดสะสม","คาร์บ ก.","เจล","โซเดียม มก.","น้ำ มล.","พัก (นาที)","แนะนำ kcal","ต่าง","แนะนำ น้ำ","ต่าง","แนะนำ Na","ต่าง","บันทึก / Drop bag"].forEach(function(h){hd.appendChild(pEl("th",null,h))});
   var th=pEl("thead");th.appendChild(hd);tb.appendChild(th);var bd=pEl("tbody"),T={b:0,e:0,c:0,g:0,n:0,w:0};
   C.sec.forEach(function(s){var tr=pEl("tr"),d=s.burn-s.eat;T.b+=s.burn;T.e+=s.eat;T.c+=s.carb;T.g+=s.gels;T.n+=s.na;T.w+=s.water;
     tr.appendChild(pEl("td","pl-name",s.to.name));
@@ -2358,16 +2359,18 @@ function renderNut(C){
       if(j===7&&s.capWarn){c.style.color="var(--bad)";c.style.fontWeight="700";c.title="มากกว่าความจุที่แบกได้"}tr.appendChild(c)});
     var ts=pEl("td"),si=pEl("input","pin");si.type="number";si.min=0;si.max=240;si.placeholder=String(s.to.fin?"":C.stop);si.value=(S.pstops&&S.pstops[s.key]!=null)?S.pstops[s.key]:"";si.disabled=!!s.to.fin;si.setAttribute("aria-label","เวลาพักที่จุดนี้");
     si.onchange=function(){S.pstops=S.pstops||{};if(si.value==="")delete S.pstops[s.key];else S.pstops[s.key]=Math.max(0,+si.value);save();renderPlan()};ts.appendChild(si);tr.appendChild(ts);
+    [[s.aKcal,s.eat],[s.aWater,s.water],[s.aNa,s.na]].forEach(function(pr){var df=pr[1]-pr[0];tr.appendChild(pEl("td","mono",pr[0].toLocaleString("en-US")));
+      var dc=pEl("td","mono",(df>0?"+":"")+df.toLocaleString("en-US"));if(pr[0]>0&&df<-0.15*pr[0])dc.style.color="var(--bad)";else if(pr[0]>0&&df>0.15*pr[0])dc.style.color="var(--warn)";else dc.style.color="var(--ok)";tr.appendChild(dc)});
     var tn=pEl("td"),ni=pEl("input","pin");ni.type="text";ni.style.width="150px";ni.placeholder="เช่น เสื้อแห้ง ถุงเท้า เจล";ni.value=(S.pnote&&S.pnote[s.key])||"";ni.setAttribute("aria-label","บันทึกที่จุด");
     ni.onchange=function(){S.pnote=S.pnote||{};if(ni.value.trim())S.pnote[s.key]=ni.value.trim().slice(0,120);else delete S.pnote[s.key];save()};tn.appendChild(ni);tr.appendChild(tn);bd.appendChild(tr)});
   var tr=pEl("tr","pl-start");tr.appendChild(pEl("td","pl-name","รวม"));tr.appendChild(pEl("td"));
-  [T.b,T.e,T.b-T.e,"",T.c,T.g,T.n,T.w].forEach(function(x){tr.appendChild(pEl("td","mono",typeof x==="number"?Math.round(x).toLocaleString("en-US"):x))});tr.appendChild(pEl("td"));tr.appendChild(pEl("td"));bd.appendChild(tr);
+  [T.b,T.e,T.b-T.e,"",T.c,T.g,T.n,T.w].forEach(function(x){tr.appendChild(pEl("td","mono",typeof x==="number"?Math.round(x).toLocaleString("en-US"):x))});for(var ee=0;ee<8;ee++)tr.appendChild(pEl("td"));bd.appendChild(tr);
   tb.appendChild(bd);wrap.appendChild(tb);box.appendChild(wrap);
   var warn=C.sec.filter(function(s){return s.capWarn});
   if(warn.length)box.appendChild(pEl("p","msg err","น้ำช่วง "+warn.map(function(s){return s.to.name}).join(", ")+" มากกว่าความจุที่แบกได้ ("+pg("pcap",0)+" มล.) ต้องเติมเพิ่มก่อนช่วงนั้น หรือแบกเพิ่ม"));
   var big=C.sec.filter(function(s){return s.def>4000}).length;
   if(big)box.appendChild(pEl("p","msg err","ขาดพลังงานสะสมเกิน ~4,000 kcal ตั้งแต่ช่วง "+C.sec.filter(function(s){return s.def>4000})[0].to.name+" เป็นต้นไป เสี่ยงหมดแรง/ชน ลองเพิ่ม kcal/ชม. ที่กิน หรือลดโซนของช่วงนั้น"));
-  box.appendChild(pEl("p","note","ค่าทั้งหมดเป็นการประมาณ: เผา = kcal/ชม. ของโซนที่ตั้ง × เวลาในช่วงนั้น (ตอนพักใช้ ~1.5 METs) · โซนอัตโนมัติ = Z2 +1 เมื่อชัน ≥70 ม./กม. +1 อีกเมื่อ ≥140 และ −1 เมื่อลงชัน · คาร์บ = ก./ชม. ที่ตั้ง × เวลา · เจล = kcal ที่กิน ÷ kcal ต่อซอง · ขาดสะสม = เผา − กิน (ร่างกายสำรองไกลโคเจนได้ราว 2,000 kcal ที่เหลือมาจากไขมัน)"))}
+  box.appendChild(pEl("p","note","ค่าทั้งหมดเป็นการประมาณ: เผา = kcal/ชม. ของโซนที่ตั้ง × เวลาในช่วงนั้น (ตอนพักใช้ ~1.5 METs) · โซนอัตโนมัติ = Z2 +1 เมื่อชัน ≥70 ม./กม. +1 อีกเมื่อ ≥140 และ −1 เมื่อลงชัน · คาร์บ = ก./ชม. ที่ตั้ง × เวลา · เจล = kcal ที่กิน ÷ kcal ต่อซอง · “แนะนำ” = ค่า auto คิดจากที่เผาและโซน: kcal = เผา × 40% (หรือตาม % ที่ตั้ง), น้ำ = 500 มล./ชม. ปรับตามโซนและอุณหภูมิที่รู้สึก, โซเดียม = 500 มก./ชม. ปรับเช่นกัน · “ต่าง” = ค่าในแผน − แนะนำ (แดง = น้อยกว่าแนะนำเกิน 15%, เหลือง = มากกว่า, เขียว = ใกล้เคียง) · ช่องคาร์บ/โซเดียมที่ตั้งมีผลกับตารางนี้เท่านั้น ไม่เปลี่ยนเวลาแผน · ขาดสะสม = เผา − กิน (ร่างกายสำรองไกลโคเจนได้ราว 2,000 kcal ที่เหลือมาจากไขมัน)"))}
 function renderZone(){
   var b=$("plZoneBody");if(!b)return;b.textContent="";var wt=+pg("pw",60)+(+pg("pbag",5));
   for(var z=1;z<=5;z++)(function(z){var tr=pEl("tr");tr.appendChild(pEl("th",null,"Z"+z));
@@ -2552,7 +2555,8 @@ function planInit(){
   on0("plFullClose","click",function(){$("plFullBox").hidden=true;PL.full=false});
   var on=function(id,ev,f){var e=$(id);if(e)e["on"+ev]=f};
   var num=function(id,key,lo,hi){on(id,"input",function(){var v=parseFloat($(id).value);if($(id).value===""){S[key]="";save();renderZone();renderPlan()}else if(isFinite(v)&&v>=lo&&v<=hi){S[key]=v;save();if(key==="plthr")renderZone();renderPlan()}})};
-  on("plTarget","change",function(){var v=$("plTarget").value.trim();if(!v){delete S.ptarget}else if(parseHM(v)!=null)S.ptarget=v;else{alert("รูปแบบเวลาไม่ถูกต้อง เช่น 29:00");return}save();renderPlan()});
+  var tgtSet=function(){var hv=$("plTH").value.trim(),mv=$("plTM").value.trim();if(hv===""&&mv===""){delete S.ptarget}else{var hh=Math.max(0,Math.min(99,parseInt(hv||"0",10)||0)),mm=Math.max(0,Math.min(59,parseInt(mv||"0",10)||0));S.ptarget=hh+":"+pad(mm)}save();renderPlan()};
+  on("plTH","change",tgtSet);on("plTM","change",tgtSet);on("plTClr","click",function(){$("plTH").value="";$("plTM").value="";tgtSet()});
   num("plStop","pstop",0,60);num("plW","pw",30,200);num("plBag","pbag",0,30);num("plKcal","pkcal",0,800);num("plMl","pml",0,1500);
   on("plDate","change",function(){S.pdate=$("plDate").value;if($("cutDate"))$("cutDate").value=S.pdate;save();planWeather();tick()});
   on("plWxSel","change",planWeather);

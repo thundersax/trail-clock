@@ -12,7 +12,7 @@ var DEF_ATTR="© OpenStreetMap contributors";
 
 /* ================= state ================= */
 var route=null;
-var APP_VER="v35";
+var APP_VER="v36";
 var cps=[
   {name:"CP1",km:21,time:"08:30"},
   {name:"CP2",km:33.2,time:"12:00"},
@@ -2519,18 +2519,31 @@ function planWeather(){
    .catch(function(){out.textContent="โหลดพยากรณ์ไม่ได้ (ต้องมีอินเทอร์เน็ต)"})}
 /* ---- แชร์: ภาพ / พิมพ์ PDF / GPX ---- */
 function planPng(){
-  var C=PL.calc;if(!C)return Promise.resolve(null);var W=1080,rowH=44,hh=360,cvc=$("planChart"),H=140+hh+(C.sec.length+2)*rowH+80,cv=document.createElement("canvas");cv.width=W;cv.height=H;var c=cv.getContext("2d");
-  var bg=css("--bg")||"#f6f3ec",ink=css("--ink"),mut=css("--muted"),acc=css("--accent"),bad=css("--bad"),ok=css("--ok");
-  c.fillStyle=bg;c.fillRect(0,0,W,H);c.fillStyle=ink;c.font="700 40px "+css("--font");c.textAlign="left";c.fillText(route.name||"แผนการวิ่ง",40,64);
-  c.font="500 26px "+css("--font");c.fillStyle=mut;c.fillText("เป้า "+fmtHM(C.target)+" · ออกตัว "+clkOf(0).s+" · "+C.tot.toFixed(1)+" กม. +"+Math.round(C.sec.reduce(function(a,s){return a+s.r.gain},0))+" ม.",40,104);
-  if(cvc&&cvc.width){var sc=Math.min((W-80)/cvc.width,hh/cvc.height);c.drawImage(cvc,40,130,cvc.width*Math.min(1,(W-80)/cvc.width*1),cvc.height*Math.min(1,(W-80)/cvc.width))}
-  var y=130+hh+20,cx=[40,330,440,560,690,820,940],hd=["จุด","กม.","ไต่","เวลา","นาฬิกา","ปิดจุด","เผื่อ"];
-  c.font="700 22px "+css("--font");c.fillStyle=mut;hd.forEach(function(h,j){c.fillText(h,cx[j],y)});y+=12;
+  var C=PL.calc;if(!C)return Promise.resolve(null);var W=1080,rowH=44,cvc=$("planChart"),has=!!(cvc&&cvc.width),sc=has?(W-80)/cvc.width:1,dh=has?Math.round(cvc.height*sc):0,n=C.sec.length;
+  var yT=130,yTab1=yT+dh+30,yTab2=yTab1+(n+1)*rowH+90,H=yTab2+(n+2)*rowH+110,cv=document.createElement("canvas");cv.width=W;cv.height=H;var c=cv.getContext("2d");
+  var bg=css("--bg")||"#f6f3ec",ink=css("--ink"),mut=css("--muted"),bad=css("--bad"),ok=css("--ok"),fnt=css("--font"),mono=css("--mono");
+  c.fillStyle=bg;c.fillRect(0,0,W,H);c.fillStyle=ink;c.font="700 40px "+fnt;c.textAlign="left";c.fillText(route.name||"แผนการวิ่ง",40,64);
+  c.font="500 26px "+fnt;c.fillStyle=mut;c.fillText("เป้า "+fmtHM(C.target)+" · ออกตัว "+clkOf(0).s+" · "+C.tot.toFixed(1)+" กม. +"+Math.round(C.sec.reduce(function(a,s){return a+s.r.gain},0))+" ม.",40,104);
+  if(has)c.drawImage(cvc,40,yT,W-80,dh);
+  // ตารางเวลา
+  var y=yTab1,cx=[40,330,440,560,690,820,940],hd=["จุด","กม.","ไต่","เวลา","นาฬิกา","ปิดจุด","เผื่อ"];
+  c.font="700 22px "+fnt;c.fillStyle=mut;hd.forEach(function(h,k){c.fillText(h,cx[k],y)});y+=12;
   C.sec.forEach(function(s,ix){y+=rowH;if(ix%2===0){c.fillStyle="rgba(0,0,0,.05)";c.fillRect(30,y-30,W-60,rowH)}
-    c.font="600 22px "+css("--font");c.fillStyle=ink;c.fillText(s.to.name.slice(0,22),cx[0],y);c.font="22px "+css("--mono");
+    c.font="600 22px "+fnt;c.fillStyle=ink;c.fillText(s.to.name.slice(0,22),cx[0],y);c.font="22px "+mono;
     c.fillText(s.to.km.toFixed(1),cx[1],y);c.fillText("+"+Math.round(s.r.gain),cx[2],y);c.fillText(fmtHM(s.min),cx[3],y);c.fillText(clkTxt(s.race),cx[4],y);
     if(s.to.cut!=null){c.fillStyle=bad;c.fillText(fmtHM(s.to.cut),cx[5],y);c.fillStyle=s.margin<0?bad:s.margin<30?"#a8731a":ok;c.fillText((s.margin<0?"−":"+")+fmtHM(Math.abs(s.margin)),cx[6],y)}});
-  c.font="500 20px "+css("--font");c.fillStyle=mut;c.fillText("Trail Cutoff Clock "+APP_VER+" · เวลาเป็นค่าประมาณ",40,H-28);
+  // ตารางพลังงาน/น้ำ/เกลือแร่
+  y=yTab2;c.font="700 28px "+fnt;c.fillStyle=ink;c.fillText("พลังงาน · น้ำ · เกลือแร่ รายช่วง",40,y);y+=44;
+  var nx=[40,300,360,470,590,700,810,920],nh=["ถึงจุด","โซน","เผา kcal","กิน kcal","ขาดสะสม","คาร์บ ก.","โซเดียม","น้ำ มล."];
+  c.font="700 20px "+fnt;c.fillStyle=mut;nh.forEach(function(h,k){c.fillText(h,nx[k],y)});y+=12;
+  var T={b:0,e:0,c:0,n:0,w:0};
+  C.sec.forEach(function(s,ix){y+=rowH;T.b+=s.burn;T.e+=s.eat;T.c+=s.carb;T.n+=s.na;T.w+=s.water;if(ix%2===0){c.fillStyle="rgba(0,0,0,.05)";c.fillRect(30,y-30,W-60,rowH)}
+    c.font="600 21px "+fnt;c.fillStyle=ink;c.fillText(shortName(s.to.name)+" "+s.to.km.toFixed(1),nx[0],y);c.font="21px "+mono;
+    var v=["Z"+s.zone,s.burn,s.eat,Math.round(s.def),s.carb,s.na,s.water];
+    v.forEach(function(t,k){c.fillStyle=ink;if(k===3)c.fillStyle=s.def>4000?bad:s.def>2500?"#a8731a":ink;if(k===6&&s.capWarn)c.fillStyle=bad;c.fillText(typeof t==="number"?t.toLocaleString("en-US"):t,nx[k+1],y)})});
+  y+=rowH+4;c.fillStyle="rgba(0,0,0,.09)";c.fillRect(30,y-30,W-60,rowH);c.font="700 21px "+fnt;c.fillStyle=ink;c.fillText("รวม",nx[0],y);c.font="700 21px "+mono;
+  [T.b,T.e,T.b-T.e,T.c,T.n,T.w].forEach(function(t,k){c.fillText(Math.round(t).toLocaleString("en-US"),nx[k+2],y)});
+  c.font="500 20px "+fnt;c.fillStyle=mut;c.fillText("Trail Cutoff Clock "+APP_VER+" · เวลาและพลังงานเป็นค่าประมาณ",40,H-28);
   return new Promise(function(res){cv.toBlob(res,"image/png")})}
 function saveBlobAs(b,name){var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},4000)}
 function planGpx(){
